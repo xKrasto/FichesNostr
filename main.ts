@@ -205,7 +205,7 @@ async function connect() {
         room,
       );
   const wire = net?.makeAction<string>("table");
-  log(nostr ? "Nostr ? encrypted messages" : "WebRTC ? direct channel");
+  log(nostr ? "Nostr · encrypted messages" : "WebRTC · direct channel");
   const relay = signingKey
     ? relayTable(urls, signingKey, me, host, room, receive, log, () => {
         checkRelays();
@@ -349,6 +349,34 @@ async function connect() {
   );
   el("setup").hidden = true;
   el("session").hidden = false;
+  el("context").textContent =
+    (hosting ? "Host" : "Guest") + " · " + (nostr ? "Nostr" : "WebRTC");
+  const amount = input("amount");
+  const chips = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-chip]"),
+  );
+  const balance = () => table?.seats.find((s) => s.id === me)?.balance ?? 0;
+  function updateSelection() {
+    const n = amount.valueAsNumber;
+    const valid = Number.isSafeInteger(n) && n > 0 && n <= balance();
+    input("put").disabled = !valid;
+    input("all").disabled = !balance();
+    input("clear").disabled = !amount.value;
+    amount.max = String(balance());
+    amount.setAttribute("aria-invalid", String(!!amount.value && !valid));
+    for (const chip of chips)
+      chip.disabled = (n || 0) + Number(chip.dataset.chip) > balance();
+  }
+  function selectAmount(n: number) {
+    amount.value = n ? String(n) : "";
+    updateSelection();
+  }
+  amount.oninput = updateSelection;
+  el("clear").onclick = () => selectAmount(0);
+  el("all").onclick = () => selectAmount(balance());
+  for (const chip of chips)
+    chip.onclick = () =>
+      selectAmount((amount.valueAsNumber || 0) + Number(chip.dataset.chip));
   say(hosting ? "Waiting for a friend" : "Finding host via Nostr…");
   function render() {
     el("requests").replaceChildren();
@@ -364,9 +392,11 @@ async function connect() {
         el("requests").append(button);
       }
     el("heading").textContent = t.started
-      ? "Players"
+      ? "Players · " + t.seats.length
       : "Lobby · " + t.stack + " each";
     el("pot").textContent = String(t.pot);
+    el("balance").textContent = String(balance());
+    updateSelection();
     el("potBox").hidden = !t.started;
     const winner = el("winner") as HTMLSelectElement;
     const selected = winner.value;
@@ -376,10 +406,22 @@ async function connect() {
       const row = document.createElement("div");
       row.className = "row";
       const label = s.name + " #" + (i + 1);
-      row.textContent =
-        label +
-        (s.id === me ? " · You" : "") +
-        (s.id === host ? " · Host" : "");
+      const avatar = document.createElement("span");
+      avatar.className = "avatar";
+      avatar.textContent = String(i + 1).padStart(2, "0");
+      const player = document.createElement("span");
+      player.textContent = s.name;
+      row.append(avatar, player);
+      if (s.id === me || s.id === host) {
+        const role = document.createElement("small");
+        role.textContent = [
+          s.id === me ? "You" : "",
+          s.id === host ? "Host" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        row.append(role);
+      }
       const b = document.createElement("b");
       b.textContent = String(s.balance);
       row.append(b);
@@ -446,14 +488,21 @@ async function connect() {
         ...(id === actor ? { ack, error } : {}),
       });
     }
-    say(error || "Table saved · revision " + table.revision);
+    say(
+      error ||
+        table.history[0] ||
+        (table.started ? "Table started" : "Seat approved"),
+    );
     render();
   }
   el("start").onclick = () => commit((l) => start(l.table));
   function submit(fields: Pick<Move, "kind" | "amount" | "recipient">) {
     if (!ready || !table || pending) return;
     const m = { room, id: uuid(), revision: table.revision, ...fields };
-    if (hosting) return commit((l) => move(l, me, m));
+    if (hosting) {
+      if (m.kind === "put") selectAmount(0);
+      return commit((l) => move(l, me, m));
+    }
     retries = 0;
     lastMoveSent = Date.now();
     pending = m;
@@ -628,11 +677,18 @@ async function connect() {
         awaitingApproval = false;
         ready = true;
         if (p.ack && p.ack === pending?.id) {
+          if (!p.error) selectAmount(0);
           pending = undefined;
           sessionStorage.removeItem(pendingKey);
         }
         if (changed || p.ack)
-          say(p.error || "Connected · revision " + table.revision);
+          say(
+            p.error ||
+              table.history[0] ||
+              (table.started
+                ? "Table started"
+                : "Connected · Waiting for the host to start"),
+          );
         if (changed || p.ack) render();
       }
     }

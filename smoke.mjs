@@ -79,7 +79,8 @@ try {
   await b.waitForSelector('#results:has-text("20/20 · 0 duplicates")');
   console.log(await b.innerText("#results"));
   await a.click("#start");
-  await b.waitForSelector("#put:enabled");
+  await b.waitForSelector("#amount:enabled");
+  assert.ok(await b.isDisabled("#put"));
   if (nostr) {
     traffic.clear();
     await b.clock.runFor(19000);
@@ -94,6 +95,12 @@ try {
     assert.ok(Math.max(...traffic.values()) < 850);
     dropHost = true;
   }
+  await a.click("#all");
+  assert.equal(await a.inputValue("#amount"), "100");
+  await a.click("#clear");
+  assert.ok(await a.isDisabled("#put"));
+  await a.click('[data-chip="5"]');
+  await a.click('[data-chip="5"]');
   await a.click("#put");
   if (nostr) {
     await a.waitForSelector('#pot:text-is("10")');
@@ -122,7 +129,9 @@ try {
       "110",
     ]);
   }
-  await b.waitForSelector("#put:enabled");
+  await b.waitForSelector("#amount:enabled");
+  await b.click('[data-chip="10"]');
+  await b.click('[data-chip="10"]');
   await b.click("#put");
   await a.waitForSelector('#pot:text-is("20")');
   console.log("Game and host reload passed");
