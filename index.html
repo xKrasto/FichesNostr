@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>PeerFiches</title
+  >
+  <script type="module" crossorigin src="/FichesNostr/assets/index-C9XJsbg8.js"></script>
+  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-DBBCUn6-.css">
+
+  <body>
+    <main>
+      <header><i></i> PeerFiches <small>Virtual chips</small></header>
+      <section id="setup">
+        <h1>Take a seat</h1>
+        <p id="intro">Start a table or scan a friend’s QR with your camera.</p>
+        <label
+          >Your name<input
+            id="name"
+            maxlength="24"
+            autocomplete="nickname"
+            placeholder="Alex"
+        /></label>
+        <label id="stackLabel"
+          >Chips per player<input
+            id="stack"
+            type="number"
+            inputmode="numeric"
+            value="100"
+            min="1"
+        /></label>
+        <button id="enter">Create table</button>
+        <details id="paste">
+          <summary>Join with a link</summary>
+          <input
+            aria-label="Invitation link"
+            id="link"
+            placeholder="Paste private link"
+          /><button id="open">Open invite</button>
+        </details>
+      </section>
+      <p id="status" role="status"></p>
+      <button hidden id="retry">Retry connection</button>
+      <div id="session" hidden>
+        <details id="diagnostics">
+          <summary>Connection log · <span id="health">Starting</span></summary>
+          <pre
+            id="events"
+            style="
+              white-space: pre-wrap;
+              overflow-wrap: anywhere;
+              max-height: 14rem;
+              overflow: auto;
+              font-size: 13px;
+            "
+          ></pre>
+          <button id="copyLog">Copy log</button>
+        </details>
+        <section id="invite" hidden>
+          <h2>Invite friends</h2>
+          <canvas></canvas><button id="copy">Copy private link</button
+          ><input hidden readonly aria-label="Private link" id="fallback" />
+          <p>Share privately. Keep this tab open.</p>
+        </section>
+        <div id="requests"></div>
+        <section id="board" hidden>
+          <div id="potBox">
+            <small>Shared pot</small><strong id="pot"></strong>
+          </div>
+          <h2 id="heading"></h2>
+          <div id="seats"></div>
+          <button id="start" hidden>Start & lock seats</button>
+          <fieldset id="play" hidden>
+            <label
+              >Chips to add<input
+                id="amount"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                value="10" /></label
+            ><button id="put">Add to pot</button>
+            <div id="awardBox">
+              <label>Winner<select id="winner"></select></label
+              ><button id="award">Award entire pot</button>
+            </div>
+          </fieldset>
+          <button id="resend" hidden>Retry pending move</button>
+          <h2 id="logTitle">Recent moves</h2>
+          <div id="history"></div>
+        </section>
+        <details>
+          <summary>Connection test</summary>
+          <button id="ping">Ping × 20</button>
+          <p id="results"></p>
+        </details>
+      </div>
+      <footer>For friendly games · No cash value</footer>
+    </main>
+  </body>
+</html>
