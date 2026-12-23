@@ -574,7 +574,9 @@ input,select {background:var(--control);color:var(--ink)}
   box-shadow:0 4px 12px #0003;font-size:13px;font-weight:600;line-height:1.25;
 }
 .live .row span:not(.avatar),.live .row small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.live .row small {order:3;font-size:10px}
+.live .row small {font-size:10px}
+.live .row .stack {order:3;font-size:11px;font-weight:650;color:var(--muted)}
+.live .row .detail {order:4;color:var(--muted)}
 .live .row b {margin:0;font-size:17px;font-weight:750}
 .live .avatar {
   position:absolute;top:-7px;left:-3px;background:var(--soft);color:var(--ink);

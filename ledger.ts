@@ -36,6 +36,7 @@ export function create(
       turn: null as number | null,
       poker: null as { dealer: number; hand: Hand | null } | null,
       pot: 0,
+      contributed: [0],
       seats: [{ id: host, name, balance: stack, afk: false }],
       history: [] as string[],
     },
@@ -51,6 +52,7 @@ export function approve(t: Table, id: string, name: string) {
   if (!Number.isSafeInteger(t.stack * (t.seats.length + 1)))
     throw Error("Total too large.");
   t.seats.push({ id, name, balance: t.stack, afk: false });
+  (t.contributed ??= t.seats.slice(0, -1).map(() => 0)).push(0);
   t.total = t.stack * t.seats.length;
   t.revision++;
 }
@@ -62,6 +64,7 @@ export function start(t: Table, solo = false, mode = "free", stack = t.stack) {
   t.stack = stack;
   t.total = stack * t.seats.length;
   t.funding = t.seats.map(() => stack);
+  t.contributed = t.seats.map(() => 0);
   for (const seat of t.seats) seat.balance = stack;
   t.turn = mode === "ordered" ? 0 : null;
   t.poker = mode === "poker" ? { dealer: -1, hand: null } : null;
@@ -95,6 +98,7 @@ function applyOrder(t: Table, ids: string[]) {
     return next;
   };
   const oldFunding = t.funding;
+  const oldContributed = t.contributed ?? oldSeats.map(() => 0);
   const oldPoker = t.poker;
   const poker = oldPoker && {
     dealer: oldPoker.dealer < 0 ? oldPoker.dealer : mapIndex(oldPoker.dealer),
@@ -116,6 +120,7 @@ function applyOrder(t: Table, ids: string[]) {
   const oldTurn = t.turn;
   t.seats = ids.map((id) => oldSeats[oldIndex.get(id)!]);
   if (oldFunding) t.funding = ids.map((id) => oldFunding[oldIndex.get(id)!]);
+  t.contributed = ids.map((id) => oldContributed[oldIndex.get(id)!]);
   if (oldTurn != null) t.turn = mapIndex(oldTurn);
   if (poker) t.poker = poker;
 }
@@ -152,6 +157,8 @@ export function move(ledger: Ledger, actor: string, m: Move) {
     receipts.set(key, revision);
     return revision;
   }
+  if (!t.contributed || t.contributed.length !== t.seats.length)
+    t.contributed = t.seats.map(() => 0);
   const previous = structuredClone(t);
   const label = (s: Table["seats"][number]) =>
     s.name + " #" + (t.seats.indexOf(s) + 1);
@@ -173,7 +180,10 @@ export function move(ledger: Ledger, actor: string, m: Move) {
   if (betting) {
     if (!hand || turn === null) throw Error("Betting is closed.");
     entry = label(seat) + " " + bet(t, hand, turn, m);
-    if (t.turn === null && !t.pot) t.poker!.hand = null;
+    if (t.turn === null && !t.pot) {
+      t.poker!.hand = null;
+      t.contributed = t.seats.map(() => 0);
+    }
   } else if (m.kind === "deal") {
     if (actor !== t.host || !t.poker || hand) throw Error("Cannot start a hand.");
     entry = beginHand(t, t.poker, m.small ?? 0, m.big ?? 0);
@@ -183,6 +193,7 @@ export function move(ledger: Ledger, actor: string, m: Move) {
     if (!t.poker && m.kind !== "poker" && (m.kind === "ordered") === (turn !== null))
       throw Error("Cannot change play mode.");
     t.poker = m.kind === "poker" ? { dealer: -1, hand: null } : null;
+    if (m.kind === "poker") t.contributed = t.seats.map(() => 0);
     t.turn = m.kind === "ordered" ? 0 : null;
     entry = t.poker ? "Poker selected" : m.kind === "ordered" ? "Ordered turns started" : "Free play resumed";
   } else if (m.kind === "pass") {
@@ -202,6 +213,7 @@ export function move(ledger: Ledger, actor: string, m: Move) {
     } else {
       seat.balance -= n;
       t.pot += n;
+      t.contributed[t.seats.indexOf(seat)] += n;
       entry = label(seat) + " added " + n;
     }
   } else if (m.kind === "reorder") {
@@ -267,6 +279,7 @@ export function move(ledger: Ledger, actor: string, m: Move) {
     }
     t.pot -= amount - remainder;
     if (t.poker && !hand?.pots?.length) t.poker.hand = null;
+    if (!t.poker?.hand) t.contributed = t.seats.map(() => 0);
   } else throw Error("Unknown move.");
   if (
     t.pot < 0 ||

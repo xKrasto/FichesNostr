@@ -37,6 +37,7 @@ function showdown(t: Table, h: Hand) {
     h.committed[leader] -= refund;
     t.seats[leader].balance += refund;
     t.pot -= refund;
+    t.contributed[leader] = Math.max(0, (t.contributed[leader] ?? 0) - refund);
   }
   // Odd chips from earlier hands belong to the main pot only.
   const carry = t.pot - h.committed.reduce((sum, n) => sum + n, 0);
@@ -76,6 +77,9 @@ export function beginHand(t: Table, poker: NonNullable<Table["poker"]>, small: n
   t.seats[sb].balance -= paid[sb];
   t.seats[bb].balance -= paid[bb];
   t.pot += paid[sb] + paid[bb];
+  t.contributed = t.seats.map(() => 0);
+  t.contributed[sb] += paid[sb];
+  t.contributed[bb] += paid[bb];
   poker.dealer = dealer;
   const pending = live.filter(i => t.seats[i].balance > 0);
   poker.hand = { live, pending, paid, blind: big, high: big, minimum: big || 1, street: 0,
@@ -118,6 +122,7 @@ export function bet(t: Table, h: Hand, i: number, m: Move) {
     }
     t.seats[i].balance -= cost;
     h.paid[i] += cost;
+    t.contributed[i] = (t.contributed[i] ?? 0) + cost;
     if (h.committed) h.committed[i] += cost;
     h.acted?.push(i);
     if (!t.seats[i].balance) action += " (all-in)";

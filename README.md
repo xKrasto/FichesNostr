@@ -40,7 +40,7 @@ Each player can tap **🚽 AFK** to mark themselves away and show a toilet marke
 
 ## Seat actions and payouts
 
-Tap a seat to see its stack and available actions. In solo free play, choose **Play as this player** to switch stacks. Hosts can adjust a stack, record a rebuy or take over the current turn when allowed.
+On the table, each seat's main number is that player's contribution to the current pot and the smaller number below is their total stack. Poker contributions cover the current hand; free-play contributions accumulate until the pot is awarded. Tap a seat to see its contribution, stack and available actions. In solo free play, choose **Play as this player** to switch stacks. Hosts can adjust a stack, record a rebuy or take over the current turn when allowed.
 
 Choose **Award** and tap the eligible seats on the table. Tap again to deselect. Winners get equal whole-chip shares. Odd chips stay in the pot. In poker, remainders from the main and side pots carry into the next hand’s main pot. **Confirm payout** distributes only the displayed pot. Repeat for each side pot.
 

@@ -19,6 +19,7 @@ test("race, dropped acknowledgement, award and lock", () => {
   assert.equal(move(l, "b", bob), 4);
   assert.equal(move(l, "b", bob), 4);
   assert.equal(t.pot, 30);
+  assert.deepEqual(t.contributed, [10, 20]);
   const award = {
     room: "room",
     revision: 4,
@@ -35,6 +36,7 @@ test("race, dropped acknowledgement, award and lock", () => {
     [90, 110],
   );
   assert.equal(t.pot, 0);
+  assert.deepEqual(t.contributed, [0, 0]);
   assert.equal(t.revision, 5);
   assert.throws(() => move(l, "a", { ...award, id: "again", revision: 5 }));
 });
@@ -48,6 +50,7 @@ test("split pot evenly and keep indivisible chips in the pot", () => {
   move(l, "a", award);
   assert.deepEqual(l.table.seats.map((s) => s.balance), [105, 94]);
   assert.equal(l.table.pot, 1);
+  assert.deepEqual(l.table.contributed, [0, 0]);
   assert.match(l.table.history[0], /Bob #2, Alice #1 split 31 \(15 each, 1 left in pot\)/);
   assert.throws(() => move(l, "a", { ...award, id: "dup", revision: 5, recipients: ["b", "b"] }));
   assert.throws(() => move(l, "a", { ...award, id: "empty", revision: 5, recipients: [] }));
@@ -95,10 +98,12 @@ test("host reorders seats while keeping balances and turn", () => {
   assert.equal(move(l, "a", { room: "room", revision: 4, id: "play", kind: "put", amount: 10 }), 5);
   assert.equal(l.table.turn, 2);
   assert.equal(l.table.pot, 10);
+  assert.deepEqual(l.table.contributed, [0, 10, 0]);
   // Undo restores the previous move (the put).
   move(l, "a", { room: "room", revision: 5, id: "undo1", kind: "undo" });
   assert.equal(l.table.pot, 0);
   assert.equal(l.table.turn, 1);
+  assert.deepEqual(l.table.contributed, [0, 0, 0]);
   // Undo again is blocked after a single undo, so test reorder undo separately.
   const u = create("room", "a", "Alice", 100);
   approve(u.table, "b", "Bob");
@@ -137,12 +142,14 @@ test("poker hand state follows players when seats are reordered", () => {
   const t = l.table;
   assert.equal(t.turn, 0);
   assert.deepEqual(t.seats.map((s) => s.balance), [100, 90, 80]);
+  assert.deepEqual(t.contributed, [0, 10, 20]);
   assert.equal(t.poker.dealer, 0);
   assert.equal(t.poker.hand.small, 1);
   assert.equal(t.poker.hand.big, 2);
   move(l, "a", { room: "room", revision: 4, id: "order", kind: "reorder", order: ["c", "b", "a"] });
   assert.deepEqual(t.seats.map((s) => s.id), ["c", "b", "a"]);
   assert.deepEqual(t.seats.map((s) => s.balance), [80, 90, 100]);
+  assert.deepEqual(t.contributed, [20, 10, 0]);
   assert.equal(t.turn, 2);
   assert.equal(t.poker.dealer, 2);
   assert.equal(t.poker.hand.small, 1);
@@ -153,7 +160,33 @@ test("poker hand state follows players when seats are reordered", () => {
   // Alice is still to act and calls from her remapped seat.
   move(l, "a", { room: "room", revision: 5, id: "call", kind: "call" });
   assert.equal(t.pot, 50);
+  assert.deepEqual(t.contributed, [20, 10, 20]);
   assert.equal(t.seats[2].balance, 80);
   assert.equal(t.turn, 0);
   assert.equal(t.seats[t.turn].id, "c");
+});
+test("poker contributions mirror hand commitments through refunds and pots", () => {
+  const l = create("room", "a", "Alice", 100);
+  approve(l.table, "b", "Bob");
+  approve(l.table, "c", "Charlie");
+  start(l.table, false, "poker");
+  const t = l.table;
+  move(l, "a", { room: "room", revision: 3, id: "short", kind: "adjust", target: "c", amount: -70 });
+  move(l, "a", { room: "room", revision: 4, id: "deal", kind: "deal", small: 10, big: 20 });
+  assert.deepEqual(t.contributed, [0, 10, 20]);
+  // Alice raises to 50; Bob folds; Charlie calls all-in for less than 50.
+  move(l, "a", { room: "room", revision: 5, id: "raise", kind: "raise", amount: 50 });
+  move(l, "b", { room: "room", revision: 6, id: "fold", kind: "fold" });
+  move(l, "c", { room: "room", revision: 7, id: "call", kind: "call" });
+  assert.deepEqual(t.poker.hand.committed, [30, 10, 30]);
+  assert.deepEqual(t.contributed, [30, 10, 30]);
+  // The uncalled 20 comes back to Alice.
+  assert.equal(t.pot, 70);
+  assert.deepEqual(t.contributed, [30, 10, 30]);
+  assert.deepEqual(t.seats.map((s) => s.balance), [70, 90, 0]);
+  move(l, "a", { room: "room", revision: 8, id: "win", kind: "award", recipients: ["a"] });
+  assert.equal(t.poker.hand, null);
+  assert.equal(t.pot, 0);
+  assert.deepEqual(t.contributed, [0, 0, 0]);
+  assert.deepEqual(t.seats.map((s) => s.balance), [140, 90, 0]);
 });

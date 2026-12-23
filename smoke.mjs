@@ -122,6 +122,10 @@ try {
   await a.waitForSelector('#pot:text-is("30")');
   dropHost = false;
   await b.waitForSelector('#pot:text-is("30")');
+  for (const p of [a, b]) {
+    assert.deepEqual(await p.locator("#seats b").allTextContents(), ["10", "20"]);
+    assert.deepEqual(await p.locator("#seats .stack").allTextContents(), ["Stack 90", "Stack 80"]);
+  }
   await b.waitForSelector("#resend", { state: "hidden" });
   await a.click("#openAward");
   await a.click('#seats button[aria-label^="Bob #2,"]');
@@ -132,8 +136,12 @@ try {
   for (const p of [a, b]) {
     await p.waitForSelector('#pot:text-is("0")');
     assert.deepEqual(await p.locator("#seats b").allTextContents(), [
-      "90",
-      "110",
+      "0",
+      "0",
+    ]);
+    assert.deepEqual(await p.locator("#seats .stack").allTextContents(), [
+      "Stack 90",
+      "Stack 110",
     ]);
   }
   await b.click("#openAdd");
@@ -141,6 +149,11 @@ try {
   await b.click('[data-chip="10"]');
   await b.click("#put");
   await a.waitForSelector('#pot:text-is("20")');
+  await b.waitForSelector('#pot:text-is("20")');
+  for (const p of [a, b]) {
+    assert.deepEqual(await p.locator("#seats b").allTextContents(), ["0", "20"]);
+    assert.deepEqual(await p.locator("#seats .stack").allTextContents(), ["Stack 90", "Stack 90"]);
+  }
   console.log("Game and host reload passed");
 } catch (e) {
   console.log(

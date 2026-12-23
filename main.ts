@@ -715,10 +715,10 @@ async function connect() {
     const label = s.name + " #" + (i + 1);
     const hand = t.poker?.hand;
     el("seatInfo").textContent = [
-      s.balance + " chips",
+      (t.contributed?.[i] ?? 0) + " in pot",
+      s.balance + " stack",
       s.afk ? "🚽 AFK" : "",
       t.turn === i ? "Current turn" : "",
-      hand?.committed ? hand.committed[i] + " committed this hand" : "",
       hand && !hand.live.includes(i) ? "Out" : "",
     ].filter(Boolean).join(" · ");
     el("seatPlay").hidden = el("actorLabel").hidden || s.id === active();
@@ -890,6 +890,7 @@ async function connect() {
       if (i === t.turn) row.classList.add("current");
       if (s.afk) row.classList.add("afk");
       const label = s.name + " #" + (i + 1);
+      const contributed = t.contributed?.[i] ?? 0;
       const avatar = document.createElement("span");
       avatar.className = "avatar";
       avatar.textContent = String(i + 1).padStart(2, "0");
@@ -897,13 +898,14 @@ async function connect() {
       const hand = t.poker?.hand;
       const tags = hand ? [
         hand.small === i ? "SB" : "", hand.big === i ? "BB" : "",
-        !hand.live.includes(i) ? "Out" : t.turn == null ? "" :
-          !s.balance ? "All-in" : "In " + hand.paid[i],
+        !hand.live.includes(i) ? "Out" :
+          t.turn != null && !s.balance ? "All-in" : "",
       ].filter(Boolean) : [];
       if (s.afk) tags.unshift("AFK");
       player.textContent = [s.name, ...tags].join(" · ");
       if (t.started) {
-        row.setAttribute("aria-label", label + ", " + s.balance + " chips" + (s.afk ? ", AFK" : ""));
+        row.setAttribute("aria-label", label + ", " + contributed + " in pot, " +
+          s.balance + " stack" + (s.afk ? ", AFK" : ""));
         row.onclick = () => {
           if (!picking) return openSeat(t, i);
           if (!winners.delete(i)) winners.add(i);
@@ -920,9 +922,12 @@ async function connect() {
         row.classList.toggle("mine", t.turn == null && s.id === active());
         player.textContent = !solo && s.id === me ? "You" : s.name;
         player.title = label;
-        const detail = document.createElement("small");
-        detail.textContent = tags.join(" · ");
-        row.append(detail);
+        if (tags.length) {
+          const detail = document.createElement("small");
+          detail.className = "detail";
+          detail.textContent = tags.join(" · ");
+          row.append(detail);
+        }
         if (t.poker?.dealer === i) {
           const marker = document.createElement("span");
           marker.className = "dealer";
@@ -943,8 +948,16 @@ async function connect() {
         row.append(role);
       }
       const b = document.createElement("b");
-      b.textContent = t.started ? String(s.balance) : "Seated";
+      b.textContent = t.started ? String(contributed) : "Seated";
+      if (t.started) b.title = "In pot";
       row.append(b);
+      if (t.started) {
+        const stack = document.createElement("small");
+        stack.className = "stack";
+        stack.textContent = "Stack " + s.balance;
+        stack.title = "Total stack";
+        row.append(stack);
+      }
       if (s.afk) {
         const mark = document.createElement("span");
         mark.className = "afkMark";
