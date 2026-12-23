@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create, approve, start, move } from "./ledger.ts";
+import { create, approve, start, move, reorderSeats } from "./ledger.ts";
 
 function game() {
   const l = create("room", "a", "Alice", 100);
@@ -69,4 +69,91 @@ test("same names are separate seats", () => {
     l.table.seats.map((s) => s.balance),
     [100, 90],
   );
+});
+test("host reorders seats while keeping balances and turn", () => {
+  const lobby = create("room", "a", "Alice", 100);
+  approve(lobby.table, "b", "Bob");
+  reorderSeats(lobby.table, ["b", "a"]);
+  assert.deepEqual(lobby.table.seats.map((s) => s.id), ["b", "a"]);
+  assert.equal(lobby.table.revision, 2);
+
+  const l = create("room", "a", "Alice", 100);
+  approve(l.table, "b", "Bob");
+  approve(l.table, "c", "Charlie");
+  start(l.table, false, "ordered");
+  const reorder = { room: "room", revision: 3, id: "order", kind: "reorder", order: ["c", "a", "b"] };
+  assert.throws(() => move(l, "b", reorder), /host/);
+  assert.throws(() => move(l, "a", { ...reorder, order: ["a", "a", "b"] }));
+  assert.throws(() => move(l, "a", { ...reorder, order: ["a", "b"] }));
+  assert.throws(() => move(l, "a", { ...reorder, order: ["a", "b", "x"] }));
+  assert.deepEqual(l.table.seats.map((s) => s.id), ["a", "b", "c"]);
+  assert.equal(move(l, "a", reorder), 4);
+  assert.deepEqual(l.table.seats.map((s) => s.id), ["c", "a", "b"]);
+  assert.equal(l.table.turn, 1);
+  assert.match(l.table.history[0], /Charlie #1, Alice #2, Bob #3/);
+  // Alice is still the current player after changing seats.
+  assert.equal(move(l, "a", { room: "room", revision: 4, id: "play", kind: "put", amount: 10 }), 5);
+  assert.equal(l.table.turn, 2);
+  assert.equal(l.table.pot, 10);
+  // Undo restores the previous move (the put).
+  move(l, "a", { room: "room", revision: 5, id: "undo1", kind: "undo" });
+  assert.equal(l.table.pot, 0);
+  assert.equal(l.table.turn, 1);
+  // Undo again is blocked after a single undo, so test reorder undo separately.
+  const u = create("room", "a", "Alice", 100);
+  approve(u.table, "b", "Bob");
+  start(u.table, false, "ordered");
+  move(u, "a", { ...reorder, revision: 2, id: "swap", order: ["b", "a"] });
+  assert.equal(u.table.turn, 1);
+  move(u, "a", { room: "room", revision: 3, id: "undo", kind: "undo" });
+  assert.deepEqual(u.table.seats.map((s) => s.id), ["a", "b"]);
+  assert.equal(u.table.turn, 0);
+});
+test("players can toggle AFK without changing chips or turns", () => {
+  const l = game();
+  assert.equal(move(l, "a", { room: "room", revision: 2, id: "afk", kind: "afk", afk: true }), 3);
+  assert.equal(l.table.seats[0].afk, true);
+  assert.equal(l.table.seats[1].afk, false);
+  assert.match(l.table.history[0], /Alice #1 is AFK/);
+  assert.throws(() => move(l, "b", { room: "room", revision: 3, id: "invalid", kind: "afk", afk: "yes" }), /AFK status/);
+  assert.equal(move(l, "b", { room: "room", revision: 3, id: "back", kind: "afk", afk: false }), 4);
+  assert.match(l.table.history[0], /Bob #2 is back/);
+  move(l, "a", { room: "room", revision: 4, id: "undo", kind: "undo" });
+  assert.equal(l.table.seats[0].afk, true);
+  assert.equal(l.table.seats[1].afk, false);
+  const o = create("room", "a", "Alice", 100);
+  approve(o.table, "b", "Bob");
+  start(o.table, false, "ordered");
+  move(o, "a", { room: "room", revision: 2, id: "afk", kind: "afk", afk: true });
+  assert.equal(o.table.turn, 0);
+  assert.equal(o.table.seats[0].afk, true);
+});
+test("poker hand state follows players when seats are reordered", () => {
+  const l = create("room", "a", "Alice", 100);
+  approve(l.table, "b", "Bob");
+  approve(l.table, "c", "Charlie");
+  start(l.table, false, "poker");
+  move(l, "a", { room: "room", revision: 3, id: "deal", kind: "deal", small: 10, big: 20 });
+  const t = l.table;
+  assert.equal(t.turn, 0);
+  assert.deepEqual(t.seats.map((s) => s.balance), [100, 90, 80]);
+  assert.equal(t.poker.dealer, 0);
+  assert.equal(t.poker.hand.small, 1);
+  assert.equal(t.poker.hand.big, 2);
+  move(l, "a", { room: "room", revision: 4, id: "order", kind: "reorder", order: ["c", "b", "a"] });
+  assert.deepEqual(t.seats.map((s) => s.id), ["c", "b", "a"]);
+  assert.deepEqual(t.seats.map((s) => s.balance), [80, 90, 100]);
+  assert.equal(t.turn, 2);
+  assert.equal(t.poker.dealer, 2);
+  assert.equal(t.poker.hand.small, 1);
+  assert.equal(t.poker.hand.big, 0);
+  assert.deepEqual(t.poker.hand.paid, [20, 10, 0]);
+  assert.deepEqual(t.poker.hand.committed, [20, 10, 0]);
+  assert.deepEqual(t.poker.hand.pending, [0, 1, 2]);
+  // Alice is still to act and calls from her remapped seat.
+  move(l, "a", { room: "room", revision: 5, id: "call", kind: "call" });
+  assert.equal(t.pot, 50);
+  assert.equal(t.seats[2].balance, 80);
+  assert.equal(t.turn, 0);
+  assert.equal(t.seats[t.turn].id, "c");
 });

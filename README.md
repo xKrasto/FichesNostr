@@ -30,9 +30,13 @@ At showdown the host selects the winner or winners. If everyone else folds, the 
 
 ## Ordered turns
 
-After starting, the host can switch **Play mode** between free play and ordered turns without changing balances or the pot. Ordered turns begin at seat 1 and wrap around in seat order. Adding chips to the pot, sending chips or passing advances one seat. A player with an empty stack can pass. Awards and balance changes leave the turn in place.
+After starting, the host can switch **Play mode** between free play and ordered turns without changing balances or the pot. Ordered turns begin at seat 1 and wrap around in seat order. The host can change seat order before starting or during a game from **Reorder players**; table positions, turns, dealer and blinds follow the same players. Adding chips to the pot, sending chips or passing advances one seat. A player with an empty stack can pass. Awards and balance changes leave the turn in place.
 
 In solo mode the active player changes automatically. In multiplayer, **Take over turn** lets the host make one move for the current player using that player's stack. History identifies moves made by the host. The first valid move received for that turn counts.
+
+## AFK
+
+Each player can tap **🚽 AFK** to mark themselves away and show a toilet marker on their seat. Tap **🚽 Back** to clear it. In solo mode the current **Playing as** player is toggled. AFK does not change chips, turns or betting automatically; the host can still take over a turn.
 
 ## Seat actions and payouts
 

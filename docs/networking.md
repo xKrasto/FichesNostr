@@ -19,7 +19,7 @@ Use [Trystero](https://github.com/dmotz/trystero) with its Nostr signaling adapt
 ## Joining a table
 
 1. Serve a static TypeScript app built with Vite from [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). Set the build base to the repository path.
-2. The host generates a fresh, unguessable room invitation. Put the room details and host identity in the URL fragment. Encode that same link in a QR code. Treat it as private and keep it out of logs.
+2. The host generates a fresh, unguessable room invitation. Put the room details and host identity in the `uuid` query parameter (`?uuid=...`). Encode that same link in a QR code. Treat it as private and keep it out of logs. Older `#...` invite links are still accepted and rewritten to `?uuid=...`.
 3. Guests scan once or open the link. Trystero exchanges connection details through public Nostr relays. Friends need internet access to join and may need it to reconnect. No personal Nostr account is planned.
 4. Once a direct channel opens, the host approves the guest. The host accepts moves and publishes the authoritative table snapshot over WebRTC. Keep balances and moves out of Nostr events.
 

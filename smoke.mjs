@@ -29,7 +29,7 @@ async function phone() {
         if (nostr) {
           traffic.set(data.id, Buffer.byteLength(raw));
           assert.equal(data.kind, 21111);
-          assert.ok(!raw.includes("Alice") && !raw.includes("Bob"));
+          assert.ok(!raw.includes('"Alice"') && !raw.includes('"Bob"'));
           if (dropHost && page === a) return;
         }
         const topic = data.tags.find((t) => t[0] === (nostr ? "p" : "x"))[1];

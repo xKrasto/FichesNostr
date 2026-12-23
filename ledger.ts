@@ -5,13 +5,15 @@ export type Move = {
   id: string;
   revision: number;
   kind: "put" | "transfer" | "award" | "adjust" | "rebuy" | "pass" | "ordered" | "free" |
-    "poker" | "deal" | "check" | "call" | "raise" | "fold" | "undo";
+    "poker" | "deal" | "check" | "call" | "raise" | "fold" | "reorder" | "afk" | "undo";
   small?: number;
   big?: number;
   onBehalf?: string;
   target?: string;
   amount?: number;
   recipients?: string[];
+  order?: string[];
+  afk?: boolean;
 };
 export function create(
   room: string,
@@ -34,7 +36,7 @@ export function create(
       turn: null as number | null,
       poker: null as { dealer: number; hand: Hand | null } | null,
       pot: 0,
-      seats: [{ id: host, name, balance: stack }],
+      seats: [{ id: host, name, balance: stack, afk: false }],
       history: [] as string[],
     },
     receipts: new Map<string, number>(),
@@ -48,7 +50,7 @@ export function approve(t: Table, id: string, name: string) {
     throw Error("Seat unavailable.");
   if (!Number.isSafeInteger(t.stack * (t.seats.length + 1)))
     throw Error("Total too large.");
-  t.seats.push({ id, name, balance: t.stack });
+  t.seats.push({ id, name, balance: t.stack, afk: false });
   t.total = t.stack * t.seats.length;
   t.revision++;
 }
@@ -68,6 +70,58 @@ export function start(t: Table, solo = false, mode = "free", stack = t.stack) {
 }
 export function payout(amount: number, count: number) {
   return { share: Math.floor(amount / count), remainder: amount % count };
+}
+function applyOrder(t: Table, ids: string[]) {
+  const oldSeats = t.seats;
+  if (
+    !Array.isArray(ids) ||
+    ids.length !== oldSeats.length ||
+    ids.some((id) => typeof id !== "string") ||
+    new Set(ids).size !== ids.length
+  )
+    throw Error("Choose every seated player once.");
+  const oldIndex = new Map(oldSeats.map((s, i) => [s.id, i]));
+  if (ids.some((id) => !oldIndex.has(id))) throw Error("Unknown player.");
+  // old seat index -> new seat index
+  const nextIndex = oldSeats.map((s) => ids.indexOf(s.id));
+  const mapIndex = (i: number) => nextIndex[i];
+  const mapList = (list: number[]) =>
+    list.map(mapIndex).sort((a, b) => a - b);
+  const permute = <T,>(list: T[]) => {
+    const next = new Array<T>(list.length);
+    list.forEach((value, i) => {
+      next[nextIndex[i]] = value;
+    });
+    return next;
+  };
+  const oldFunding = t.funding;
+  const oldPoker = t.poker;
+  const poker = oldPoker && {
+    dealer: oldPoker.dealer < 0 ? oldPoker.dealer : mapIndex(oldPoker.dealer),
+    hand: oldPoker.hand && {
+      ...oldPoker.hand,
+      live: mapList(oldPoker.hand.live),
+      pending: mapList(oldPoker.hand.pending),
+      paid: permute(oldPoker.hand.paid),
+      committed: permute(oldPoker.hand.committed),
+      acted: mapList(oldPoker.hand.acted),
+      pots: oldPoker.hand.pots.map((pot) => ({
+        ...pot,
+        eligible: mapList(pot.eligible),
+      })),
+      small: oldPoker.hand.small < 0 ? oldPoker.hand.small : mapIndex(oldPoker.hand.small),
+      big: oldPoker.hand.big < 0 ? oldPoker.hand.big : mapIndex(oldPoker.hand.big),
+    },
+  };
+  const oldTurn = t.turn;
+  t.seats = ids.map((id) => oldSeats[oldIndex.get(id)!]);
+  if (oldFunding) t.funding = ids.map((id) => oldFunding[oldIndex.get(id)!]);
+  if (oldTurn != null) t.turn = mapIndex(oldTurn);
+  if (poker) t.poker = poker;
+}
+export function reorderSeats(t: Table, ids: string[]) {
+  applyOrder(t, ids);
+  t.revision++;
 }
 export function move(ledger: Ledger, actor: string, m: Move) {
   const { table: t, receipts } = ledger;
@@ -150,6 +204,15 @@ export function move(ledger: Ledger, actor: string, m: Move) {
       t.pot += n;
       entry = label(seat) + " added " + n;
     }
+  } else if (m.kind === "reorder") {
+    if (actor !== t.host) throw Error("Only the host can reorder players.");
+    applyOrder(t, m.order ?? []);
+    entry = "Seats reordered: " +
+      t.seats.map((s, i) => s.name + " #" + (i + 1)).join(", ");
+  } else if (m.kind === "afk") {
+    if (typeof m.afk !== "boolean") throw Error("Invalid AFK status.");
+    seat.afk = m.afk;
+    entry = label(seat) + (m.afk ? " is AFK 🚽" : " is back");
   } else if (m.kind === "adjust" || m.kind === "rebuy") {
     if (hand) throw Error("Change stacks between hands.");
     const target = t.seats.find((s) => s.id === m.target);
