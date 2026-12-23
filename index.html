@@ -4,17 +4,24 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   />
+  <meta name="theme-color" content="#111114" />
   <title>PeerFiches</title
   >
-  <script type="module" crossorigin src="/FichesNostr/assets/index-B0YJctfN.js"></script>
-  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-DBBCUn6-.css">
+  <script type="module" crossorigin src="/FichesNostr/assets/index-HEg4zPIi.js"></script>
+  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-3aUIIOjD.css">
 
   <body>
     <main>
-      <header><i></i> PeerFiches <small>Virtual chips</small></header>
+      <header>
+        <i aria-hidden="true"></i> PeerFiches
+        <small id="context">Virtual chips</small>
+      </header>
       <section id="setup">
-        <h1>Take a seat</h1>
-        <p id="intro">Start a table or scan a friend’s QR with your camera.</p>
+        <div class="hero">
+          <div class="art" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h1>Take a seat</h1>
+          <p id="intro">Create a table and invite friends by QR or link.</p>
+        </div>
         <label
           >Your name<input
             id="name"
@@ -32,8 +39,8 @@
         /></label>
         <label id="modeLabel"
           >Connection<select id="mode">
-            <option value="nostr">Nostr ? encrypted relay</option>
-            <option value="rtc">WebRTC ? direct</option>
+            <option value="nostr">Nostr · encrypted relay</option>
+            <option value="rtc">WebRTC · direct</option>
           </select></label
         ><button id="enter">Create table</button>
         <details id="paste">
@@ -48,43 +55,41 @@
       <p id="status" role="status"></p>
       <button hidden id="retry">Retry connection</button>
       <div id="session" hidden>
-        <details id="diagnostics">
-          <summary>Connection log · <span id="health">Starting</span></summary>
-          <pre
-            id="events"
-            style="
-              white-space: pre-wrap;
-              overflow-wrap: anywhere;
-              max-height: 14rem;
-              overflow: auto;
-              font-size: 13px;
-            "
-          ></pre>
-          <button id="copyLog">Copy log</button>
-        </details>
+        <div id="requests"></div>
         <section id="invite" hidden>
           <h2>Invite friends</h2>
           <canvas></canvas><button id="copy">Copy private link</button
           ><input hidden readonly aria-label="Private link" id="fallback" />
           <p>Share privately. Keep this tab open.</p>
         </section>
-        <div id="requests"></div>
         <section id="board" hidden>
           <div id="potBox">
-            <small>Shared pot</small><strong id="pot"></strong>
+            <div><small>Shared pot</small><strong id="pot"></strong></div>
+            <div><small>Your stack</small><strong id="balance"></strong></div>
           </div>
           <h2 id="heading"></h2>
           <div id="seats"></div>
           <button id="start" hidden>Start & lock seats</button>
           <fieldset id="play" hidden>
-            <label
-              >Chips to add<input
+            <div class="actions">
+              <label for="amount">Chips to add</label>
+              <button id="clear">Clear</button><button id="all">All in</button>
+            </div>
+            <div id="chips" aria-label="Add chips to your selection">
+              <button data-chip="1">+1</button><button data-chip="5">+5</button>
+              <button data-chip="10">+10</button
+              ><button data-chip="25">+25</button>
+              <button data-chip="100">+100</button>
+            </div>
+            <div class="submit">
+              <input
                 id="amount"
                 type="number"
                 inputmode="numeric"
                 min="1"
-                value="10" /></label
-            ><button id="put">Add to pot</button>
+                placeholder="0"
+              /><button id="put">Add to pot</button>
+            </div>
             <div id="awardBox">
               <label>Winner<select id="winner"></select></label
               ><button id="award">Award entire pot</button>
@@ -94,6 +99,11 @@
           <h2 id="logTitle">Recent moves</h2>
           <div id="history"></div>
         </section>
+        <details id="diagnostics">
+          <summary>Connection log · <span id="health">Starting</span></summary>
+          <pre id="events"></pre>
+          <button id="copyLog">Copy log</button>
+        </details>
         <details>
           <summary>Connection test</summary>
           <button id="ping">Ping × 20</button>
