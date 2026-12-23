@@ -5,27 +5,48 @@
     content="width=device-width, initial-scale=1"
   />
   <meta name="theme-color" content="#111114" />
-  <title>PeerFiches</title
+  <title>FichesNostr</title
   ><link rel="stylesheet" href="./style.css" />
   <body>
     <main>
       <header>
-        <i aria-hidden="true"></i> PeerFiches
+        <i aria-hidden="true"></i> FichesNostr
         <small id="context">Virtual chips</small>
+        <select id="theme" aria-label="Table theme">
+          <option value="modern">Modern</option>
+          <option value="playful">Playful</option>
+        </select>
+        <button hidden id="menu" aria-label="Table settings">☰</button>
       </header>
       <section id="setup">
+        <button id="back" hidden>← Home</button>
         <div class="hero">
           <div class="art" aria-hidden="true"><i></i><i></i><i></i></div>
-          <h1>Take a seat</h1>
-          <p id="intro">Create a table and invite friends by QR or link.</p>
+          <h1 id="title">Take a seat</h1>
+          <p id="intro">Real cards. Virtual chips. How are you playing?</p>
         </div>
-        <label
+        <div id="home">
+          <button id="createTable">Create table<small>Invite friends on their own devices</small></button>
+          <button id="joinTable">Join table<small>Open a private invitation</small></button>
+          <button id="localTable">Play locally<small>Everyone shares this device</small></button>
+        </div>
+        <div id="configure" hidden>
+        <label id="nameLabel"
           >Your name<input
             id="name"
             maxlength="24"
             autocomplete="nickname"
             placeholder="Alex"
         /></label>
+        <label id="extraLabel" hidden>Other local players (optional)
+          <input id="extras" placeholder="Bob, Charlie" />
+        </label>
+        <div id="gameSetup">
+        <label>Play mode<select id="initialMode">
+          <option value="free">Free play</option>
+          <option value="ordered">Ordered turns</option>
+          <option value="poker">Poker</option>
+        </select></label>
         <label id="stackLabel"
           >Chips per player<input
             id="stack"
@@ -34,40 +55,137 @@
             value="100"
             min="1"
         /></label>
+        </div>
+        <details id="advanced"><summary>Advanced connection settings</summary>
         <label id="modeLabel"
           >Connection<select id="mode">
             <option value="nostr">Nostr · encrypted relay</option>
             <option value="rtc">WebRTC · direct</option>
           </select></label
-        ><button id="enter">Create table</button>
-        <details id="paste">
-          <summary>Join with a link</summary>
+        ></details><button id="enter">Create table</button>
+        <div id="paste">
           <input
             aria-label="Invitation link"
             id="link"
             placeholder="Paste private link"
           /><button id="open">Open invite</button>
-        </details>
+        </div>
+        </div>
       </section>
       <p id="status" role="status"></p>
+      <a id="returnHome" hidden href="./">Return home</a>
       <button hidden id="retry">Retry connection</button>
       <div id="session" hidden>
         <div id="requests"></div>
         <section id="invite" hidden>
           <h2>Invite friends</h2>
-          <canvas></canvas><button id="copy">Copy private link</button
+          <canvas aria-label="Private table invitation QR code"></canvas>
+          <p>Scan with your camera or use the private link.</p>
+          <div class="inviteActions"><button id="share" hidden>Share invite</button><button id="copy">Copy link</button></div
           ><input hidden readonly aria-label="Private link" id="fallback" />
-          <p>Share privately. Keep this tab open.</p>
         </section>
         <section id="board" hidden>
-          <div id="potBox">
-            <div><small>Shared pot</small><strong id="pot"></strong></div>
-            <div><small>Your stack</small><strong id="balance"></strong></div>
-          </div>
           <h2 id="heading"></h2>
+          <div id="arena">
+          <div id="potBox">
+            <div><div class="pile" aria-hidden="true"><i></i><i></i><i></i></div><small>Pot</small><strong id="pot"></strong></div>
+          </div>
           <div id="seats"></div>
-          <button id="start" hidden>Start & lock seats</button>
+          </div>
+          <div id="lobbySettings" hidden></div>
+          <button id="start" hidden>Start game</button>
           <fieldset id="play" hidden>
+            <div id="summaryBar">
+              <p id="turn" role="status" hidden></p>
+              <div><small>Your stack</small><strong id="balance"></strong></div>
+            </div>
+            <p id="handInfo" hidden></p>
+            <fieldset id="betBox" hidden>
+              <div class="submit"><button id="fold">Fold</button><button id="match">Check</button><button id="openRaise">Raise</button></div>
+            </fieldset>
+            <fieldset id="turnActions">
+            <button id="openAdd">Add chips</button>
+            <button id="openSend">Send</button>
+            <button id="pass" hidden>Pass turn</button>
+            </fieldset>
+            <button id="openDeal">Start hand</button>
+            <button id="openAward">Award pot</button>
+            <div id="awardBox" hidden>
+              <p id="payout" aria-live="polite"></p>
+              <div class="submit"><button id="cancelAward">Cancel</button><button id="award">Confirm payout</button></div>
+            </div>
+            <div class="tools"><button id="openHistory">↺ History</button><button id="openSettings">Table settings ⚙</button></div>
+          </fieldset>
+          <dialog id="sheet" aria-labelledby="sheetTitle">
+            <div class="sheetHead"><h2 id="sheetTitle"></h2><button id="closeSheet" aria-label="Close">×</button></div>
+            <div id="settingsPane">
+              <button id="openSummary">Session summary</button>
+              <button id="undo" hidden>Undo last move</button>
+              <label id="awakeLabel"><input id="awake" type="checkbox" /> Keep screen awake</label>
+              <p id="awakeStatus" role="status"></p>
+              <label id="themeSlot">Theme</label>
+            <label id="rulesLabel" hidden>Play mode<select id="rules">
+              <option value="free">Free play</option>
+              <option value="ordered">Ordered turns</option>
+              <option value="poker">Poker</option>
+            </select></label>
+            <button id="takeover" hidden>Take over turn</button>
+            <label id="actorLabel" hidden>Playing as<select id="actor"></select></label>
+            <details id="manage" hidden>
+              <summary>Adjust balance or rebuy</summary>
+              <label>Player<select id="target"></select></label>
+              <label>Action<select id="operation">
+                <option value="rebuy">Rebuy</option>
+                <option value="add">Add chips</option>
+                <option value="remove">Remove chips</option>
+              </select></label>
+              <label>Chips<input id="changeAmount" type="number" min="1" inputmode="numeric" /></label>
+              <p id="changePreview" aria-live="polite"></p>
+              <button id="applyChange" disabled>Apply change</button>
+            </details>
+          <button hidden id="newTable">New table</button>
+            </div>
+            <div id="historyPane">
+              <button id="historyUndo" hidden>Undo last move</button>
+          <h2 id="logTitle">Recent moves</h2>
+          <div id="history"></div>
+            </div>
+            <div id="summaryPane">
+              <p id="totals"></p>
+              <table id="resultsTable">
+                <thead><tr><th>Player</th><th>In</th><th>Stack</th><th>Net</th></tr></thead>
+                <tbody id="resultsRows"></tbody>
+              </table>
+              <p id="sessionNote"></p>
+            </div>
+            <div id="dealPane">
+            <div id="dealBox" hidden>
+              <p>Optional blinds · Set both to 0 to play without blinds.</p>
+              <div class="submit">
+                <label>Small blind<input id="sb" type="number" min="0" value="0" /></label>
+                <label>Big blind<input id="bb" type="number" min="0" value="0" /></label>
+              </div>
+              <button id="deal">Start hand</button>
+            </div>
+            </div>
+            <div id="playerPane">
+              <p id="seatInfo"></p>
+              <button id="seatPlay">Play as this player</button>
+              <button id="seatSend">Send chips</button>
+              <button id="seatTakeover">Take over turn</button>
+              <button id="seatAdjust">Adjust balance</button>
+              <button id="seatRebuy">Rebuy</button>
+            </div>
+            <div id="sendPane">
+            <details id="transfer" hidden>
+              <summary>Send chips</summary>
+              <label>To<select id="recipient"></select></label>
+              <label>Chips<input id="sendAmount" type="number" inputmode="numeric" min="1" placeholder="0" /></label>
+              <p id="sendPreview" aria-live="polite"></p>
+              <button id="sendChips" disabled>Send chips</button>
+            </details>
+            </div>
+            <div id="addPane">
             <div class="actions">
               <label for="amount">Chips to add</label>
               <button id="clear">Clear</button><button id="all">All in</button>
@@ -87,14 +205,19 @@
                 placeholder="0"
               /><button id="put">Add to pot</button>
             </div>
-            <div id="awardBox">
-              <label>Winner<select id="winner"></select></label
-              ><button id="award">Award entire pot</button>
             </div>
-          </fieldset>
+            <div id="raisePane">
+              <label id="raiseLabel" for="raiseTo">Raise to</label>
+              <div class="submit">
+                <input id="raiseTo" type="number" inputmode="numeric" />
+                <button id="raise">Raise</button>
+              </div>
+              <input id="betRange" aria-label="Bet amount" type="range" />
+              <div id="sizes"><button data-size=".25">¼ pot</button><button data-size=".5">½ pot</button><button data-size="1">Pot</button><button data-size="all">All-in</button></div>
+              <p id="betPreview"></p>
+            </div>
+          </dialog>
           <button id="resend" hidden>Retry pending move</button>
-          <h2 id="logTitle">Recent moves</h2>
-          <div id="history"></div>
         </section>
         <details id="diagnostics">
           <summary>Connection log · <span id="health">Starting</span></summary>

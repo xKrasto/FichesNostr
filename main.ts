@@ -1,3 +1,5 @@
+import { limit } from "./poker";
+import { animateTable, setupWakeLock, updateSummary } from "./session";
 import { relayTable } from "./nostr";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import {
@@ -15,6 +17,7 @@ import {
   start,
   move,
   type Ledger,
+  payout,
   type Table,
   type Move,
 } from "./ledger";
@@ -23,6 +26,13 @@ const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
 const say = (message: string) => (el("status").textContent = message);
 const uuid = () => crypto.randomUUID();
+const theme = el("theme") as HTMLSelectElement;
+theme.value = localStorage.getItem("tableTheme") === "playful" ? "playful" : "modern";
+document.documentElement.dataset.theme = theme.value;
+theme.onchange = () => {
+  document.documentElement.dataset.theme = theme.value;
+  localStorage.setItem("tableTheme", theme.value);
+};
 const parse = (hash: string) => {
   if (
     !/^#[a-f0-9-]{36}\.[a-f0-9-]{36}\.(?:[A-Za-z0-9]{22}|[a-f0-9]{64})$/.test(
@@ -39,25 +49,46 @@ el("open").onclick = () => {
     history.replaceState(null, "", url.hash);
     showJoin();
   } catch {
-    say("Paste a complete PeerFiches invite.");
+    say("Paste a complete FichesNostr invite.");
   }
 };
 window.onhashchange = () => location.reload();
 el("retry").onclick = () => location.reload();
-if (location.hash) showJoin();
-function showJoin() {
+const localRoom = /^#solo-([a-f0-9-]{36})$/.exec(location.hash)?.[1];
+let localSetup = false;
+function setup(path: "create" | "local" | "paste" | "join") {
+  localSetup = path === "local";
   say("");
-  el("modeLabel").hidden = el("stackLabel").hidden = el("paste").hidden = true;
-  el("intro").textContent = "Your friend will approve your seat.";
-  el("enter").textContent = "Join table";
+  el("home").hidden = true;
+  el("back").hidden = el("configure").hidden = false;
+  el("extraLabel").hidden = el("gameSetup").hidden = !localSetup;
+  el("advanced").hidden = path !== "create";
+  el("paste").hidden = path !== "paste";
+  el("nameLabel").hidden = el("enter").hidden = path === "paste";
+  el("title").textContent = localSetup ? "Play locally" : path === "create" ? "Create table" : "Join table";
+  el("intro").textContent = {
+    create: "Choose your name. Set up the game in the lobby.",
+    local: "Separate player names with commas. No connection needed.",
+    paste: "Paste the host’s link or scan their QR with your camera.",
+    join: "Enter your name to request a seat.",
+  }[path];
+  el("enter").textContent = localSetup ? "Start game" : path === "create" ? "Open lobby" : "Request seat";
+}
+el("createTable").onclick = () => setup("create");
+el("localTable").onclick = () => setup("local");
+el("joinTable").onclick = () => setup("paste");
+el("back").onclick = () => location.assign(location.pathname);
+if (location.hash && !localRoom) showJoin();
+function showJoin() {
+  setup("join");
 }
 el("enter").onclick = () =>
   connect().catch((e) => {
     say(e.message);
     input("enter").disabled = false;
   });
-if (location.hash && sessionStorage.getItem("table") === location.hash) {
-  input("name").value = sessionStorage.getItem("name") || "";
+if (localRoom || (location.hash && sessionStorage.getItem("table") === location.hash)) {
+  input("name").value = localRoom ? "Player 1" : sessionStorage.getItem("name") || "";
   el("enter").click();
 }
 
@@ -66,20 +97,21 @@ type Packet =
   | { type: "current"; revision: number }
   | { type: "state"; table: Table; ack?: string; error?: string }
   | { type: "move"; move: Move }
-  | { type: "waiting" | "locked" }
+  | { type: "waiting" | "locked" | "declined" }
   | { type: "ping" | "pong"; run: string; n: number };
 
 async function connect() {
-  const name = input("name").value.trim();
+  const fresh = !location.hash;
+  const solo = !!localRoom || (fresh && localSetup);
+  const name = input("name").value.trim() || (solo ? "Player 1" : "");
   if (!name) throw Error("Enter your name.");
   input("enter").disabled = true;
-  const fresh = !location.hash;
-  const [room, secret, invited] = fresh
+  const [room, secret, invited] = solo ? [localRoom || uuid(), "", ""] : fresh
     ? [uuid(), uuid(), ""]
     : parse(location.hash);
-  const nostr = fresh ? input("mode").value === "nostr" : invited.length === 64;
+  const nostr = !solo && (fresh ? input("mode").value === "nostr" : invited.length === 64);
   const key = (nostr ? "nostr:" : "key:") + room;
-  const saved = await get<string>(key);
+  const saved = solo ? undefined : await get<string>(key);
   if (!saved && localStorage.getItem("host:" + room) === invited)
     throw Error("Host identity lost. This table has ended.");
   const signingKey = nostr
@@ -87,23 +119,29 @@ async function connect() {
       ? Uint8Array.from(JSON.parse(saved))
       : generateSecretKey()
     : undefined;
-  const identity = nostr
+  const identity = nostr || solo
     ? undefined
     : saved
       ? await importUserIdentity(saved)
       : await createUserIdentity();
-  const me = signingKey ? getPublicKey(signingKey) : identity!.userId;
+  const me = solo ? "local" : signingKey ? getPublicKey(signingKey) : identity!.userId;
   const host = invited || me;
   const hosting = host === me;
-  const db = "ledger:" + room;
+  const db = (solo ? "solo:" : "ledger:") + room;
   let table: Table | undefined;
   if (fresh) {
     const ledger = create(room, host, name, input("stack").valueAsNumber);
+    if (solo) {
+      for (const extra of input("extras").value.split(",")) {
+        if (extra.trim()) approve(ledger.table, uuid(), extra.trim().slice(0, 24));
+      }
+      start(ledger.table, true, input("initialMode").value);
+    }
     await set(db, ledger);
-    localStorage.setItem("host:" + room, host);
-    history.replaceState(null, "", "#" + [room, secret, host].join("."));
+    if (!solo) localStorage.setItem("host:" + room, host);
+    history.replaceState(null, "", solo ? "#solo-" + room : "#" + [room, secret, host].join("."));
   }
-  if (!saved)
+  if (!solo && !saved)
     await set(
       key,
       signingKey
@@ -114,6 +152,23 @@ async function connect() {
     table = (await get<Ledger>(db))?.table;
     if (!table || table.host !== host)
       throw Error("Host data lost. This table has ended.");
+  }
+  if (hosting && !solo) {
+    if (table && !table.started) {
+      input("stack").value = String(table.stack);
+      el("lobbySettings").append(el("gameSetup"));
+      el("gameSetup").hidden = false;
+    }
+    if (typeof navigator.share === "function") {
+      el("share").hidden = false;
+      el("share").onclick = async () => {
+        try {
+          await navigator.share({ title: "Join my FichesNostr table", url: location.href });
+        } catch (e) {
+          if ((e as Error).name !== "AbortError") say("Use Copy link to share this table.");
+        }
+      };
+    }
     await QRCode.toCanvas(document.querySelector("canvas"), location.href, {
       width: 250,
     });
@@ -183,7 +238,7 @@ async function connect() {
     "wss://nos.lol",
     "wss://relay.primal.net",
   ];
-  const net = nostr
+  const net = nostr || solo
     ? undefined
     : joinRoom(
         {
@@ -306,6 +361,7 @@ async function connect() {
   const peers = new Map<string, string>();
 
   const requests = new Map<string, string>();
+  const declined = new Set<string>();
   const admitted = new Set<string>();
   // Persisted seats are bound to verified room keys, even after a host reload.
   if (nostr && hosting && table)
@@ -341,8 +397,10 @@ async function connect() {
   };
   let last = Date.now(),
     ready = hosting;
-  checkRelays();
-  setInterval(checkRelays, 1500);
+  if (!solo) {
+    checkRelays();
+    setInterval(checkRelays, 1500);
+  }
   const pendingKey = "move:" + room;
   let pending: Move | undefined = JSON.parse(
     sessionStorage.getItem(pendingKey) || "null",
@@ -355,7 +413,176 @@ async function connect() {
   const chips = Array.from(
     document.querySelectorAll<HTMLButtonElement>("[data-chip]"),
   );
-  const balance = () => table?.seats.find((s) => s.id === me)?.balance ?? 0;
+  const actor = el("actor") as HTMLSelectElement;
+  let takeover: string | undefined;
+  const active = () => solo ? actor.value : takeover ?? me;
+  const rules = el("rules") as HTMLSelectElement;
+  const sheet = el("sheet") as HTMLDialogElement;
+  const range = input("betRange");
+  const wager = input("raiseTo");
+  function previewBet() {
+    const h = table?.poker?.hand;
+    if (!h || table?.turn == null) return;
+    const n = wager.valueAsNumber;
+    const valid = Number.isSafeInteger(n) && n >= +wager.min && n <= +wager.max;
+    input("raise").disabled = !valid;
+    if (valid) range.value = wager.value;
+    const cost = n - h.paid[table.turn];
+    el("betPreview").textContent = valid
+      ? "Add " + cost + " chips · " + (balance() - cost) + " left"
+      : "Enter a whole number between " + wager.min + " and " + wager.max;
+  }
+  wager.oninput = previewBet;
+  range.oninput = () => { wager.value = range.value; previewBet(); };
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-size]")) {
+    button.onclick = () => {
+      const h = table!.poker!.hand!;
+      const due = h.high - h.paid[table!.turn!];
+      const size = button.dataset.size!;
+      const target = size === "all" ? +wager.max :
+        h.high + Math.round((table!.pot + due) * Number(size));
+      wager.value = String(Math.max(+wager.min, Math.min(+wager.max, target)));
+      previewBet();
+    };
+  }
+  const panes = { Settings: "Table settings", History: "Recent moves", Summary: "Session summary", Deal: "Start hand",
+    Send: "Send chips", Add: "Add chips", Raise: "Size your bet" };
+  function showPane(key: string, title: string) {
+    for (const pane of sheet.querySelectorAll<HTMLElement>(":scope > [id$=Pane]"))
+      pane.hidden = pane.id !== key.toLowerCase() + "Pane";
+    el("sheetTitle").textContent = title;
+    if (!sheet.open) sheet.showModal();
+    sheet.scrollTop = 0;
+  }
+  for (const [key, title] of Object.entries(panes)) {
+    el("open" + key).onclick = () => {
+      if (key === "Send") (el("transfer") as HTMLDetailsElement).open = true;
+      if (key === "Raise") {
+        range.min = wager.min;
+        range.max = wager.max;
+        wager.value = wager.min;
+        previewBet();
+      }
+      showPane(key, title);
+    };
+  }
+  el("menu").onclick = () => el("openSettings").click();
+  el("undo").onclick = el("historyUndo").onclick = () => {
+    if (hosting && table?.canUndo && confirm("Undo this move?\n" + table.history[0]))
+      submit({ kind: "undo" });
+  };
+  el("closeSheet").onclick = () => sheet.close();
+  sheet.onclick = e => {
+    if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
+  };
+  let sheetRevision = -1;
+  function renderBar(t: Table) {
+    if (!t.started) return;
+    if (!document.body.classList.contains("playing")) {
+      document.body.classList.add("playing");
+      setupWakeLock();
+      el("menu").hidden = false;
+      el("themeSlot").append(theme);
+      el("settingsPane").append(el("diagnostics"), el("ping").closest("details")!);
+    }
+    if (sheetRevision !== t.revision && sheet.open && el("settingsPane").hidden && el("historyPane").hidden && el("summaryPane").hidden)
+      sheet.close();
+    el("undo").hidden = el("historyUndo").hidden = !hosting || !t.canUndo;
+    updateSummary(t);
+    sheetRevision = t.revision;
+    el("openDeal").hidden = el("dealBox").hidden;
+    const pot = t.poker?.hand?.pots?.[0];
+    el("openAward").hidden = !hosting || !t.pot || (!!t.poker && (!t.poker.hand || t.turn != null));
+    el("openAward").textContent = pot ? "Award " + pot.name + " · " + pot.amount : "Award " + t.pot;
+    el("openSend").hidden = transfer.hidden;
+    el("openRaise").textContent = el("raise").textContent;
+    input("openRaise").disabled = input("raiseTo").disabled;
+    if (el("turn").hidden) {
+      el("turn").hidden = false;
+      el("turn").textContent = t.poker ? "Poker" : solo ? actor.selectedOptions[0]?.text || "Free play" : "Free play";
+    }
+  }
+  rules.onchange = () => {
+    const kind = rules.value === "poker" ? "poker" : rules.value === "ordered" ? "ordered" : "free";
+    rules.value = table?.poker ? "poker" : table?.turn == null ? "free" : "ordered";
+    if (table?.poker?.hand && !confirm("End this hand and keep the chips in the shared pot?")) return;
+    submit({ kind });
+  };
+  el("pass").onclick = () => submit({ kind: "pass" });
+  el("takeover").onclick = () => {
+    if (!hosting || table?.turn == null) return;
+    takeover = takeover ? undefined : table.seats[table.turn].id;
+    sheet.close();
+    render();
+  };
+  el("deal").onclick = () => submit({kind: "deal", small: input("sb").valueAsNumber, big: input("bb").valueAsNumber});
+  el("fold").onclick = () => submit({kind: "fold"});
+  el("match").onclick = () => submit({kind: el("match").dataset.call ? "call" : "check"});
+  el("raise").onclick = () => submit({kind: "raise", amount: input("raiseTo").valueAsNumber});
+  function renderPoker(t: Table) {
+    const p = t.poker;
+    const h = p?.hand;
+    el("turnActions").hidden = !!p;
+    el("handInfo").hidden = !p;
+    el("dealBox").hidden = !p || !!h || !hosting;
+    el("betBox").hidden = !h || t.turn == null;
+    if (!p) return;
+    if (!h) {
+      el("handInfo").textContent = hosting ? "Poker · Ready for a hand" : "Waiting for the host to start a hand";
+      return;
+    }
+    if (t.turn == null) {
+      el("handInfo").textContent = h.pots?.length ? h.pots.map(pot =>
+        pot.name + " · " + pot.amount + " chips · " +
+        pot.eligible.map(i => t.seats[i].name + " #" + (i + 1)).join(", ")
+      ).join("\n") : "Showdown · Host awards the pot";
+      return;
+    }
+    const stack = t.seats[t.turn].balance;
+    const due = Math.min(stack, h.high - h.paid[t.turn]);
+    const max = limit(t, h);
+    const min = Math.min(max, h.high + h.minimum);
+    el("handInfo").textContent = ["Preflop","Flop","Turn","River"][h.street] +
+      " · Current bet " + h.high + " · To call " + due;
+    (el("betBox") as HTMLFieldSetElement).disabled = active() !== t.seats[t.turn].id;
+    el("match").dataset.call = due ? "yes" : "";
+    el("match").textContent = due ? "Call " + due + (due === stack ? " · All-in" : "") : "Check";
+    const raise = input("raiseTo");
+    raise.value = max > h.high ? String(min) : "";
+    raise.min = String(min);
+    raise.max = String(max);
+    raise.placeholder = String(min);
+    el("raiseLabel").textContent = max <= h.high ? "No further raise" :
+      (h.high ? "Raise to " : "Bet ") + min + "–" + max + " total";
+    el("raise").textContent = h.high ? "Raise" : "Bet";
+    input("raise").disabled = raise.disabled = max <= h.high;
+  }
+  let previousPlayer = "";
+  let takeoverRevision: number | undefined;
+  function renderTurn(t: Table) {
+    const current = t.turn == null ? undefined : t.seats[t.turn];
+    if (takeover !== current?.id || (takeoverRevision != null && takeoverRevision !== t.revision))
+      takeover = undefined;
+    takeoverRevision = takeover ? t.revision : undefined;
+    if (solo && current) actor.value = current.id;
+    if (previousPlayer !== active()) amount.value = "";
+    previousPlayer = active();
+    el("rulesLabel").hidden = !hosting;
+    rules.value = t.poker ? "poker" : current ? "ordered" : "free";
+    renderPoker(t);
+    el("actorLabel").hidden = !solo || !!current || !!t.poker || t.seats.length < 2;
+    el("takeover").hidden = !hosting || solo || !current || current.id === me;
+    el("takeover").textContent = takeover ? "Cancel takeover" : "Take over turn";
+    el("balance").previousElementSibling!.textContent = solo || takeover ? "Active stack" : "Your stack";
+    el("turn").hidden = el("pass").hidden = !current;
+    if (current) {
+      const who = current.name + " #" + (t.turn! + 1);
+      el("turn").textContent = takeover ? "Acting for " + who :
+        !solo && current.id === me ? "Your turn" : "Turn · " + who;
+    }
+    (el("turnActions") as HTMLFieldSetElement).disabled = !!current && current.id !== active();
+  }
+  const balance = () => table?.seats.find((s) => s.id === active())?.balance ?? 0;
   function updateSelection() {
     const n = amount.valueAsNumber;
     const valid = Number.isSafeInteger(n) && n > 0 && n <= balance();
@@ -378,41 +605,244 @@ async function connect() {
     chip.onclick = () =>
       selectAmount((amount.valueAsNumber || 0) + Number(chip.dataset.chip));
   say(hosting ? "Waiting for a friend" : "Finding host via Nostr…");
+  const transfer = el("transfer") as HTMLDetailsElement;
+  const recipient = el("recipient") as HTMLSelectElement;
+  const sendAmount = input("sendAmount");
+  function previewTransfer() {
+    const n = sendAmount.valueAsNumber;
+    const available = balance();
+    const to = table?.seats.find(s => s.id === recipient.value);
+    sendAmount.max = String(available);
+    const valid = Number.isSafeInteger(n) && n > 0 && n <= available;
+    input("sendChips").disabled = !valid || !to || to.id === active();
+    el("sendPreview").textContent = !available ? "No chips available to send." : valid && to
+      ? "Sender " + available + " → " + (available - n) +
+        " · " + to.name + " " + to.balance + " → " + (to.balance + n)
+      : sendAmount.value ? "Enter a whole number from 1 to " + available + "." : "";
+  }
+  function resetTransfer() {
+    transfer.open = false;
+    sendAmount.value = "";
+    previewTransfer();
+  }
+  function renderTransfer(t: Table) {
+    transfer.hidden = !t.started || t.seats.length < 2;
+    if (transfer.hidden) return;
+    if (recipient.dataset.sender !== active()) {
+      recipient.dataset.sender = active();
+      recipient.replaceChildren();
+      t.seats.forEach((s, i) => {
+        if (s.id !== active()) recipient.add(new Option(s.name + " #" + (i + 1), s.id));
+      });
+      resetTransfer();
+    }
+    previewTransfer();
+  }
+  recipient.onchange = sendAmount.oninput = previewTransfer;
+  el("sendChips").onclick = () => submit({
+    kind: "transfer", target: recipient.value, amount: sendAmount.valueAsNumber,
+  });
+  const manage = el("manage") as HTMLDetailsElement;
+  const target = el("target") as HTMLSelectElement;
+  const operation = el("operation") as HTMLSelectElement;
+  const changeAmount = input("changeAmount");
+  function previewChange() {
+    const seat = table?.seats.find(s => s.id === target.value);
+    if (!seat || !table) return;
+    const n = changeAmount.valueAsNumber;
+    const delta = operation.value === "remove" ? -n : n;
+    const total = table.total ?? table.stack * table.seats.length;
+    const error = !Number.isSafeInteger(n) || n < 1
+      ? "Enter a positive whole number."
+      : seat.balance + delta < 0
+        ? "Amount exceeds this stack."
+        : !Number.isSafeInteger(total + delta) ? "Total too large." : "";
+    el("changePreview").textContent = error ||
+      "Stack " + seat.balance + " → " + (seat.balance + delta) +
+      " · Table total " + (total + delta);
+    input("applyChange").disabled = !!error;
+    el("applyChange").textContent = operation.value === "rebuy"
+      ? "Record rebuy" : "Apply adjustment";
+  }
+  function resetChange() {
+    changeAmount.value = operation.value === "rebuy" ? String(table!.stack) : "";
+    previewChange();
+  }
+  operation.onchange = resetChange;
+  target.onchange = previewChange;
+  changeAmount.oninput = previewChange;
+  el("applyChange").onclick = () => {
+    const n = changeAmount.valueAsNumber;
+    submit({
+      kind: operation.value === "rebuy" ? "rebuy" : "adjust",
+      target: target.value,
+      amount: operation.value === "remove" ? -n : n,
+    });
+  };
+  function openSeat(t: Table, i: number) {
+    const s = t.seats[i];
+    const label = s.name + " #" + (i + 1);
+    const hand = t.poker?.hand;
+    el("seatInfo").textContent = [
+      s.balance + " chips",
+      t.turn === i ? "Current turn" : "",
+      hand?.committed ? hand.committed[i] + " committed this hand" : "",
+      hand && !hand.live.includes(i) ? "Out" : "",
+    ].filter(Boolean).join(" · ");
+    el("seatPlay").hidden = el("actorLabel").hidden || s.id === active();
+    el("seatPlay").onclick = () => {
+      actor.value = s.id;
+      actor.dispatchEvent(new Event("change"));
+    };
+    el("seatSend").hidden = !!t.poker || s.id === active() || !balance() ||
+      (el("turnActions") as HTMLFieldSetElement).disabled;
+    el("seatSend").onclick = () => {
+      recipient.value = s.id;
+      resetTransfer();
+      el("openSend").click();
+    };
+    el("seatTakeover").hidden = el("takeover").hidden || i !== t.turn;
+    el("seatTakeover").textContent = el("takeover").textContent;
+    el("seatTakeover").onclick = () => el("takeover").click();
+    el("seatAdjust").hidden = el("seatRebuy").hidden = manage.hidden;
+    function edit(kind: string) {
+      target.value = s.id;
+      operation.value = kind;
+      resetChange();
+      manage.open = true;
+      showPane("Settings", "Table settings");
+      target.focus();
+    }
+    el("seatAdjust").onclick = () => edit("add");
+    el("seatRebuy").onclick = () => edit("rebuy");
+    showPane("Player", label);
+  }
+  let picking = false;
+  const winners = new Set<number>();
+  function eligibleSeats(t: Table) {
+    const hand = t.poker?.hand;
+    return hand?.pots?.[0]?.eligible ?? hand?.live ?? t.seats.map((_, i) => i);
+  }
+  function paintAward(t: Table) {
+    el("play").classList.toggle("picking", picking);
+    el("awardBox").hidden = !picking;
+    el("menu").hidden = picking;
+    const eligible = eligibleSeats(t);
+    el("seats").querySelectorAll<HTMLButtonElement>("button").forEach((row, i) => {
+      row.disabled = !ready || !!pending || (picking && !eligible.includes(i));
+      if (picking) row.setAttribute("aria-pressed", String(winners.has(i)));
+      else row.removeAttribute("aria-pressed");
+    });
+    if (!picking) return;
+    const pot = t.poker?.hand?.pots?.[0];
+    const amount = pot?.amount ?? t.pot;
+    const { share, remainder } = payout(amount, winners.size || 1);
+    const lines = [...winners].map(i =>
+      t.seats[i].name + " #" + (i + 1) + " +" + share);
+    if (remainder) lines.push(remainder + (t.poker ? " carried to next hand" : " left in pot"));
+    el("payout").textContent = (pot?.name ?? "Pot") + " · " + amount + " chips\n" +
+      (lines.join(" · ") || "Tap one or more winners on the table");
+    input("award").disabled = !winners.size;
+  }
+  el("openAward").onclick = () => {
+    picking = true;
+    winners.clear();
+    const eligible = eligibleSeats(table!);
+    if (eligible.length === 1) winners.add(eligible[0]);
+    paintAward(table!);
+  };
+  el("cancelAward").onclick = () => {
+    picking = false;
+    paintAward(table!);
+  };
+  let displayed: Table | undefined;
   function render() {
     el("requests").replaceChildren();
     const t = table;
     if (!t) return;
     el("board").hidden = false;
     el("invite").hidden = !hosting || t.started;
+    el("lobbySettings").hidden = !hosting || t.started;
     if (hosting && !t.started)
       for (const [id, n] of requests) {
         const button = document.createElement("button");
         button.textContent = "Approve " + n + " · " + id.slice(-5);
         button.onclick = () => commit((l) => approve(l.table, id, n), id);
-        el("requests").append(button);
+        const decline = document.createElement("button");
+        decline.textContent = "Decline";
+        decline.onclick = () => {
+          declined.add(id);
+          requests.delete(id);
+          send(id, { type: "declined" });
+          render();
+        };
+        const request = document.createElement("div");
+        request.append(button, decline);
+        el("requests").append(request);
       }
     el("heading").textContent = t.started
       ? "Players · " + t.seats.length
-      : "Lobby · " + t.stack + " each";
+      : "Players · " + t.seats.length;
     el("pot").textContent = String(t.pot);
+    renderTurn(t);
     el("balance").textContent = String(balance());
     updateSelection();
     el("potBox").hidden = !t.started;
-    const winner = el("winner") as HTMLSelectElement;
-    const selected = winner.value;
-    winner.replaceChildren();
+    if (sheetRevision !== t.revision) picking = false;
     el("seats").replaceChildren();
+    const arena = el("arena");
+    const count = t.seats.length;
+    const anchor = solo ? 0 : t.seats.findIndex(s => s.id === me);
+    const sideCount = Math.floor((count - 1) / 2);
+    arena.classList.toggle("live", t.started);
+    arena.style.setProperty("--rows", String(sideCount));
     t.seats.forEach((s, i) => {
-      const row = document.createElement("div");
+      const row = document.createElement(t.started ? "button" : "div");
       row.className = "row";
+      if (i === t.turn) row.classList.add("current");
       const label = s.name + " #" + (i + 1);
       const avatar = document.createElement("span");
       avatar.className = "avatar";
       avatar.textContent = String(i + 1).padStart(2, "0");
       const player = document.createElement("span");
-      player.textContent = s.name;
+      const hand = t.poker?.hand;
+      const tags = hand ? [
+        hand.small === i ? "SB" : "", hand.big === i ? "BB" : "",
+        !hand.live.includes(i) ? "Out" : t.turn == null ? "" :
+          !s.balance ? "All-in" : "In " + hand.paid[i],
+      ].filter(Boolean) : [];
+      player.textContent = [s.name, ...tags].join(" · ");
+      if (t.started) {
+        row.setAttribute("aria-label", label + ", " + s.balance + " chips");
+        row.onclick = () => {
+          if (!picking) return openSeat(t, i);
+          if (!winners.delete(i)) winners.add(i);
+          paintAward(t);
+        };
+        const pos = (i - anchor + count) % count;
+        const top = count % 2 === 0 && pos === count / 2;
+        const side = pos <= sideCount;
+        const slot = side ? pos : count - pos;
+        row.style.left = !pos || top ? "50%" : side ? "15%" : "85%";
+        row.style.top = !pos ? "calc(100% - 35px)" : top ? "35px" :
+          (100 * (1 - slot / (sideCount + 1))) + "%";
+        row.classList.toggle("folded", !!hand && !hand.live.includes(i));
+        row.classList.toggle("mine", t.turn == null && s.id === active());
+        player.textContent = !solo && s.id === me ? "You" : s.name;
+        player.title = label;
+        const detail = document.createElement("small");
+        detail.textContent = tags.join(" · ");
+        row.append(detail);
+        if (t.poker?.dealer === i) {
+          const marker = document.createElement("span");
+          marker.className = "dealer";
+          marker.textContent = "D";
+          marker.title = "Dealer";
+          row.append(marker);
+        }
+      }
       row.append(avatar, player);
-      if (s.id === me || s.id === host) {
+      if (!t.started && !solo && (s.id === me || s.id === host)) {
         const role = document.createElement("small");
         role.textContent = [
           s.id === me ? "You" : "",
@@ -423,19 +853,30 @@ async function connect() {
         row.append(role);
       }
       const b = document.createElement("b");
-      b.textContent = String(s.balance);
+      b.textContent = t.started ? String(s.balance) : "Seated";
       row.append(b);
       el("seats").append(row);
-      winner.add(new Option(label, s.id));
     });
-    if (selected) winner.value = selected;
     el("start").hidden = !hosting || t.started;
     input("start").disabled = t.seats.length < 2;
+    el("start").textContent = t.seats.length < 2 ? "Waiting for players" : "Start game · " + t.seats.length + " players";
     el("play").hidden = !t.started;
+    renderTransfer(t);
     (el("play") as HTMLFieldSetElement).disabled = !ready || !!pending;
     el("resend").hidden = !ready || !pending;
-    el("awardBox").hidden = !hosting;
-    input("award").disabled = !t.pot;
+    manage.hidden = !hosting || !!t.poker?.hand;
+    if (hosting && t.started) {
+      if (!target.options.length) {
+        t.seats.forEach((s, i) => target.add(new Option(s.name + " #" + (i + 1), s.id)));
+        resetChange();
+      }
+      previewChange();
+    }
+    renderBar(t);
+    if (t.started) paintAward(t);
+    if (t.started && displayed && displayed.revision !== t.revision)
+      animateTable(displayed, t);
+    if (t.started) displayed = t;
     el("logTitle").hidden = !t.history.length;
     el("history").replaceChildren(
       ...t.history.map((entry) => {
@@ -494,14 +935,29 @@ async function connect() {
         (table.started ? "Table started" : "Seat approved"),
     );
     render();
+    return !error;
   }
-  el("start").onclick = () => commit((l) => start(l.table));
-  function submit(fields: Pick<Move, "kind" | "amount" | "recipient">) {
+  el("start").onclick = () => {
+    const stack = input("stack").valueAsNumber;
+    const mode = input("initialMode").value;
+    return commit((l) => start(l.table, false, mode, stack));
+  };
+  function submit(fields: Omit<Move, "room" | "id" | "revision">) {
     if (!ready || !table || pending) return;
+    sheet.close();
     const m = { room, id: uuid(), revision: table.revision, ...fields };
     if (hosting) {
       if (m.kind === "put") selectAmount(0);
-      return commit((l) => move(l, me, m));
+      const plays = ["put", "transfer", "pass", "raise", "check", "call", "fold"].includes(m.kind);
+      const player = solo && plays ? active() : me;
+      if (plays && takeover) m.onBehalf = takeover;
+      return commit((l) => move(l, player, m)).then((saved) => {
+        if (saved && m.kind === "transfer") resetTransfer();
+        if (saved && (m.kind === "adjust" || m.kind === "rebuy")) {
+          manage.open = false;
+          resetChange();
+        }
+      });
     }
     retries = 0;
     lastMoveSent = Date.now();
@@ -514,10 +970,32 @@ async function connect() {
   el("put").onclick = () =>
     submit({ kind: "put", amount: input("amount").valueAsNumber });
   el("award").onclick = () =>
-    submit({ kind: "award", recipient: input("winner").value });
+    submit({
+      kind: "award",
+      recipients: [...winners].map(i => table!.seats[i].id),
+    });
   el("resend").onclick = () => {
     if (pending) send(host, { type: "move", move: pending });
   };
+
+  if (solo && table) {
+    el("context").textContent = "Solo · This device";
+    el("diagnostics").hidden = el("ping").closest("details")!.hidden = true;
+    el("newTable").hidden = false;
+    el("newTable").onclick = () => location.assign(location.pathname);
+    el("actorLabel").hidden = table.seats.length === 1;
+    el("balance").previousElementSibling!.textContent = "Active stack";
+    table.seats.forEach((s, i) => actor.add(new Option(s.name + " #" + (i + 1), s.id)));
+    actor.onchange = () => {
+      sheet.close();
+      previousPlayer = actor.value;
+      selectAmount(0);
+      render();
+    };
+    say(table.history[0] || "Solo game started");
+    render();
+    return;
+  }
 
   let run = "",
     began = 0,
@@ -628,6 +1106,7 @@ async function connect() {
             send(id, { type: "current", revision: table!.revision });
           else send(id, { type: "state", table: table! });
         } else if (table!.started) send(id, { type: "locked" });
+        else if (declined.has(id)) send(id, { type: "declined" });
         else {
           if (!requests.has(id)) log("Join request received");
           requests.set(id, p.name.trim().slice(0, 24));
@@ -650,8 +1129,9 @@ async function connect() {
       timedOut = false;
       last = Date.now();
       el("retry").hidden = true;
-      if (!table && (p.type === "waiting" || p.type === "locked")) {
-        locked = p.type === "locked";
+      if (!table && (p.type === "waiting" || p.type === "locked" || p.type === "declined")) {
+        locked = p.type !== "waiting";
+        el("returnHome").hidden = !locked;
         awaitingApproval = !locked;
         if (
           !el("status").textContent?.startsWith("Waiting for host approval") &&
@@ -661,7 +1141,7 @@ async function connect() {
         say(
           p.type === "waiting"
             ? "Waiting for host approval"
-            : "Seats locked. No late joins.",
+            : p.type === "declined" ? "The host declined your seat request." : "Seats locked. No late joins.",
         );
       }
       if (
@@ -677,7 +1157,10 @@ async function connect() {
         awaitingApproval = false;
         ready = true;
         if (p.ack && p.ack === pending?.id) {
-          if (!p.error) selectAmount(0);
+          if (!p.error) {
+            if (pending.kind === "transfer") resetTransfer();
+            else selectAmount(0);
+          }
           pending = undefined;
           sessionStorage.removeItem(pendingKey);
         }

@@ -24,10 +24,10 @@ test("race, dropped acknowledgement, award and lock", () => {
     revision: 4,
     id: "win",
     kind: "award",
-    recipient: "b",
+    recipients: ["b"],
   };
   assert.throws(() => move(l, "b", award));
-  assert.throws(() => move(l, "a", { ...award, recipient: "c" }));
+  assert.throws(() => move(l, "a", { ...award, recipients: ["c"] }));
   move(l, "a", award);
   assert.equal(move(l, "b", bob), 4);
   assert.deepEqual(
@@ -37,6 +37,20 @@ test("race, dropped acknowledgement, award and lock", () => {
   assert.equal(t.pot, 0);
   assert.equal(t.revision, 5);
   assert.throws(() => move(l, "a", { ...award, id: "again", revision: 5 }));
+});
+test("split pot evenly and keep indivisible chips in the pot", () => {
+  const l = game();
+  move(l, "a", put);
+  move(l, "b", { ...put, id: "two", revision: 3, amount: 21 });
+  const award = {
+    room: "room", revision: 4, id: "split", kind: "award", recipients: ["b", "a"],
+  };
+  move(l, "a", award);
+  assert.deepEqual(l.table.seats.map((s) => s.balance), [105, 94]);
+  assert.equal(l.table.pot, 1);
+  assert.match(l.table.history[0], /Bob #2, Alice #1 split 31 \(15 each, 1 left in pot\)/);
+  assert.throws(() => move(l, "a", { ...award, id: "dup", revision: 5, recipients: ["b", "b"] }));
+  assert.throws(() => move(l, "a", { ...award, id: "empty", revision: 5, recipients: [] }));
 });
 test("invalid actions leave the ledger intact", () => {
   const l = game();

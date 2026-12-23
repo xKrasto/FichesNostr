@@ -1,10 +1,10 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# PeerFiches
+# FichesNostr
 
 A shared tray of virtual chips for friends playing around a table or on a call. Open a link, pick a name and play from a phone or laptop. No accounts, payments or cash value.
 
-[Open PeerFiches](https://xkrasto.github.io/FichesNostr/) · New tables default to encrypted Nostr messages. Choose WebRTC when creating a table to try direct connections instead. The invite selects the same mode for guests. Keep the host tab visible.
+[Open FichesNostr](https://xkrasto.github.io/FichesNostr/) · New tables default to encrypted Nostr messages. Choose WebRTC when creating a table to try direct connections instead. The invite selects the same mode for guests. Keep the host tab visible.
 
 ## GitHub Pages
 
@@ -18,13 +18,41 @@ With Node 22.14 or newer, run `npm ci`, `npm run build` and `npm run preview`. O
 
 Run `npm test` for ledger tests. With preview running on port 4173 and Microsoft Edge installed, run `npm run smoke` for the two-browser test. See [local results and phone checklist](docs/checks.md).
 
+## Poker
+
+Start a table with at least two funded seats and an empty pot. Select **Poker**, enter both blinds (or leave both at zero), then choose **Start hand**. The dealer (D) rotates between funded seats. Heads up, the dealer posts the small blind. Without blinds, action starts left of the dealer.
+
+Deal cards yourself. The app advances through preflop, flop, turn and river as bets are matched. **Raise to** is the total for this betting round, including chips already committed. A short stack can call all-in or post a partial blind. Players with chips can continue betting.
+
+At showdown, uncalled chips go back to the bettor. Award the main pot first, then each side pot in order. Each pot lists its eligible players and can be split independently. Folded chips stay in the pots. For example, contributions of 20, 50 and 50 create a 60-chip main pot for all three players and a 60-chip side pot for the two who contributed 50.
+
+At showdown the host selects the winner or winners. If everyone else folds, the remaining player is preselected. A hand with an empty pot ends automatically when betting finishes. Adjust balances and rebuy between hands. Switching out of poker ends the hand and keeps the pot for manual distribution.
+
+## Ordered turns
+
+After starting, the host can switch **Play mode** between free play and ordered turns without changing balances or the pot. Ordered turns begin at seat 1 and wrap around in seat order. Adding chips to the pot, sending chips or passing advances one seat. A player with an empty stack can pass. Awards and balance changes leave the turn in place.
+
+In solo mode the active player changes automatically. In multiplayer, **Take over turn** lets the host make one move for the current player using that player's stack. History identifies moves made by the host. The first valid move received for that turn counts.
+
+## Seat actions and payouts
+
+Tap a seat to see its stack and available actions. In solo free play, choose **Play as this player** to switch stacks. Hosts can adjust a stack, record a rebuy or take over the current turn when allowed.
+
+Choose **Award** and tap the eligible seats on the table. Tap again to deselect. Winners get equal whole-chip shares. Odd chips stay in the pot. In poker, remainders from the main and side pots carry into the next hand’s main pot. **Confirm payout** distributes only the displayed pot. Repeat for each side pot.
+
+## Direct transfers
+
+Open **Send chips**, choose another seat and enter a whole number of chips. Review both stacks before sending. In solo mode, **Playing as** selects the sender. Transfers appear in recent moves and leave the pot unchanged.
+
 ## A first game
 
 1. Alice creates a table with 100 chips per person. Bob scans her QR code or opens the invite. Alice approves him and starts the game, locking the roster.
 2. Alice puts 10 into the pot and Bob adds 20. Both screens show Alice 90, Bob 80 and pot 30.
 3. Alice awards the pot to Bob. Both screens show 90 and 110, with the award in the history. Friends decide the winner themselves.
 
-Start with a single shared pot and a trusted host. Leave cards, betting rules, side pots, late joins and host migration for later.
+After play starts, the host can open **Adjust balance or rebuy** to add or remove chips from a stack. Rebuys default to the starting stack and can be customized. Each change updates the table total and recent moves while leaving the pot intact. Solo mode has the same controls.
+
+The host manages the table. Cards, late joins and host migration are outside the app.
 
 - [Networking decision](docs/networking.md) explains what can run on a static site.
 - [First prototype and test plan](docs/prototype.md) defines the smallest useful experiment and the rules for keeping balances consistent.

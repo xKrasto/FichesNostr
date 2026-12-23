@@ -51,21 +51,25 @@ try {
   await b.goto(a.url());
   const site = "http://localhost:4173/**";
   for (const page of [a, b]) await page.route(site, (route) => route.abort());
+  await a.click("#createTable");
   await a.fill("#name", "Alice");
-  if (!nostr) await a.selectOption("#mode", "rtc");
+  if (!nostr) {
+    await a.click("#advanced summary");
+    await a.selectOption("#mode", "rtc");
+  }
   await a.click("#enter");
   await a.waitForSelector("#copy");
   await a.clock.fastForward(25000);
   console.log(await a.innerText("#status"));
   assert.doesNotMatch(await a.innerText("#status"), /timed out/i);
   assert.match(await a.innerText("#health"), /[1-3] relays open/);
-  await b.click("#paste summary");
+  await b.click("#joinTable");
   await b.fill("#link", a.url());
   await b.click("#open");
-  assert.equal(await b.innerText("#enter"), "Join table");
+  assert.equal(await b.innerText("#enter"), "Request seat");
   await b.fill("#name", "Bob");
   await b.click("#enter");
-  await a.click("#requests button");
+  await a.click("#requests button:first-child");
   for (const page of [a, b]) {
     assert.match(
       await page.textContent("#events"),
@@ -74,12 +78,12 @@ try {
         : /Bundled remote candidates · (host|srflx)/,
     );
   }
-  await b.click("#session details:last-of-type summary");
+  await b.click("#session > details:last-of-type summary");
   await b.click("#ping");
   await b.waitForSelector('#results:has-text("20/20 · 0 duplicates")');
   console.log(await b.innerText("#results"));
   await a.click("#start");
-  await b.waitForSelector("#amount:enabled");
+  await b.waitForSelector("#openAdd:enabled");
   assert.ok(await b.isDisabled("#put"));
   if (nostr) {
     traffic.clear();
@@ -95,6 +99,7 @@ try {
     assert.ok(Math.max(...traffic.values()) < 850);
     dropHost = true;
   }
+  await a.click("#openAdd");
   await a.click("#all");
   assert.equal(await a.inputValue("#amount"), "100");
   await a.click("#clear");
@@ -110,6 +115,7 @@ try {
     await b.clock.runFor(24000);
   }
   await b.waitForSelector('#pot:text-is("10")');
+  await b.click("#openAdd");
   await b.fill("#amount", "20");
   dropHost = nostr;
   await b.click("#put");
@@ -117,9 +123,10 @@ try {
   dropHost = false;
   await b.waitForSelector('#pot:text-is("30")');
   await b.waitForSelector("#resend", { state: "hidden" });
-  await a.selectOption("#winner", { index: 1 });
+  await a.click("#openAward");
+  await a.click('#seats button[aria-label^="Bob #2,"]');
   await a.click("#award");
-  await b.waitForSelector('#history:has-text("Bob #2 won 30")');
+  await b.waitForSelector('#history:has-text("Bob #2 won 30")', { state: "attached" });
   await a.unroute(site);
   await a.reload();
   for (const p of [a, b]) {
@@ -129,7 +136,7 @@ try {
       "110",
     ]);
   }
-  await b.waitForSelector("#amount:enabled");
+  await b.click("#openAdd");
   await b.click('[data-chip="10"]');
   await b.click('[data-chip="10"]');
   await b.click("#put");

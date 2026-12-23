@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "test": "node --experimental-strip-types --test ledger.test.mjs",
-    "build": "tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck main.ts && vite build --base=/peerfiches/",
+    "build": "tsc --noEmit --allowImportingTsExtensions --target es2022 --module esnext --moduleResolution bundler --skipLibCheck main.ts && vite build --base=/peerfiches/",
     "dev": "vite --base=/peerfiches/",
     "preview": "vite preview --base=/peerfiches/",
     "smoke": "node smoke.mjs && node smoke.mjs rtc",
