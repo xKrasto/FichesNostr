@@ -4,7 +4,13 @@
 
 New tables default to signed ephemeral Nostr events (kind 21111) via nostr-tools 2.26.1. Each room uses fresh per-browser keys stored in IndexedDB. Invitations carry the 64-character host public key. Older 22-character host IDs still select Trystero. No WebRTC connection is created in Nostr mode.
 
-Guests send requests to the host. The host sends each approved guest a separate NIP-44 v2 encrypted snapshot. Relays see public keys, timing and ciphertext sizes and could retain events. Keep invitation links private. Relay availability and delivery are best effort. Clients deduplicate events, refresh every four seconds and automatically resend an unacknowledged move up to three times with the same action ID. The host ledger handles duplicate actions. Device clocks should be within 90 seconds.
+Guests send requests to the host. The host sends each approved guest a separate NIP-44 v2 encrypted snapshot. Relays see public keys, timing and ciphertext sizes and could retain events. Keep invitation links private. Relay availability and delivery are best effort. Clients deduplicate events and automatically resend an unacknowledged move up to three times with the same action ID. The host ledger handles duplicate actions. Device clocks should be within 90 seconds.
+
+### Traffic and recovery
+
+State changes are pushed immediately. After 20 seconds without updates, the next four-second timer tick sends a revision check. If revisions match, only a short confirmation returns. A missed update can therefore take about 20?24 seconds to repair when the table is otherwise idle. Without a reply the guest retries and pauses moves after about 32?36 seconds of silence. Returning to a visible tab requests a full snapshot immediately.
+
+Guests waiting for approval check back after 12 seconds. Locked guests stop polling. Duplicate and rejected moves return a snapshot only to the sender. WebRTC keeps its existing direct-channel refresh interval.
 
 ## Original WebRTC mode
 

@@ -62,7 +62,8 @@ if (location.hash && sessionStorage.getItem("table") === location.hash) {
 }
 
 type Packet =
-  | { type: "hello"; secret: string; name: string }
+  | { type: "hello"; secret: string; name: string; revision?: number }
+  | { type: "current"; revision: number }
   | { type: "state"; table: Table; ack?: string; error?: string }
   | { type: "move"; move: Move }
   | { type: "waiting" | "locked" }
@@ -208,7 +209,13 @@ async function connect() {
   const relay = signingKey
     ? relayTable(urls, signingKey, me, host, room, receive, log, () => {
         checkRelays();
-        if (!hosting && !peers.has(host)) hello();
+        if (
+          !hosting &&
+          !document.hidden &&
+          (!ready || !peers.has(host)) &&
+          Date.now() - lastHello > 1000
+        )
+          hello();
       })
     : undefined;
   function log(message: string) {
@@ -300,6 +307,9 @@ async function connect() {
 
   const requests = new Map<string, string>();
   const admitted = new Set<string>();
+  // Persisted seats are bound to verified room keys, even after a host reload.
+  if (nostr && hosting && table)
+    for (const seat of table.seats) if (seat.id !== me) admitted.add(seat.id);
   const send = (user: string, msg: Packet) => {
     if (relay) {
       try {
@@ -315,7 +325,20 @@ async function connect() {
         .send(JSON.stringify(msg), { target })
         .catch(() => say("Delivery failed. Retry connection."));
   };
-  const hello = () => send(host, { type: "hello", name, secret });
+  let lastHello = 0,
+    locked = false,
+    awaitingApproval = false;
+  const hello = () => {
+    if (locked) return;
+    lastHello = Date.now();
+    // Older hosts ignore revision and return a full snapshot.
+    send(host, {
+      type: "hello",
+      name,
+      secret,
+      revision: nostr && ready ? table?.revision : undefined,
+    });
+  };
   let last = Date.now(),
     ready = hosting;
   checkRelays();
@@ -404,19 +427,25 @@ async function connect() {
       return;
     }
     if (!next) return;
+    const changed = table?.revision !== next.revision;
     table = next;
     if (!error && requests.has(actor)) {
       requests.delete(actor);
       admitted.add(actor);
     }
-    if (next.started)
+    if (next.started) {
       for (const id of requests.keys()) send(id, { type: "locked" });
-    for (const id of admitted)
+      requests.clear();
+    }
+    // Duplicate and rejected moves only need a response to the sender.
+    for (const id of admitted) {
+      if (!changed && id !== actor) continue;
       send(id, {
         type: "state",
         table,
         ...(id === actor ? { ack, error } : {}),
       });
+    }
     say(error || "Table saved · revision " + table.revision);
     render();
   }
@@ -426,6 +455,7 @@ async function connect() {
     const m = { room, id: uuid(), revision: table.revision, ...fields };
     if (hosting) return commit((l) => move(l, me, m));
     retries = 0;
+    lastMoveSent = Date.now();
     pending = m;
     sessionStorage.setItem(pendingKey, JSON.stringify(m));
     send(host, { type: "move", move: m });
@@ -512,6 +542,7 @@ async function connect() {
       if (
         hosting &&
         !peers.has(id) &&
+        !admitted.has(id) &&
         (p.type !== "hello" || p.secret !== secret)
       )
         return;
@@ -544,7 +575,9 @@ async function connect() {
       ) {
         if (table!.seats.some((s) => s.id === id)) {
           admitted.add(id);
-          send(id, { type: "state", table: table! });
+          if (nostr && p.revision === table!.revision)
+            send(id, { type: "current", revision: table!.revision });
+          else send(id, { type: "state", table: table! });
         } else if (table!.started) send(id, { type: "locked" });
         else {
           if (!requests.has(id)) log("Join request received");
@@ -562,11 +595,15 @@ async function connect() {
         void commit((l) => move(l, id, m), id, m.id);
       }
     } else if (id === host) {
+      if (p.type === "current" && (!ready || table?.revision !== p.revision))
+        return;
       if (timedOut) log("Host responding again");
       timedOut = false;
       last = Date.now();
       el("retry").hidden = true;
       if (!table && (p.type === "waiting" || p.type === "locked")) {
+        locked = p.type === "locked";
+        awaitingApproval = !locked;
         if (
           !el("status").textContent?.startsWith("Waiting for host approval") &&
           p.type === "waiting"
@@ -588,6 +625,7 @@ async function connect() {
         const changed = !ready || table?.revision !== p.table.revision;
         if (!ready) log("Host snapshot received");
         table = p.table;
+        awaitingApproval = false;
         ready = true;
         if (p.ack && p.ack === pending?.id) {
           pending = undefined;
@@ -599,12 +637,30 @@ async function connect() {
       }
     }
   }
-  let retries = 0;
+  let retries = 0,
+    lastMoveSent = 0;
+  const idleMs = 20000;
   setInterval(() => {
+    if (locked) return;
     if (!hosting && !document.hidden) {
-      hello();
-      if (nostr && ready && pending && retries++ < 3)
+      const interval = ready ? idleMs : awaitingApproval ? 12000 : 4000;
+      if (
+        !nostr ||
+        (Date.now() - lastHello >= 4000 &&
+          ((!ready && !awaitingApproval) || Date.now() - last >= interval))
+      )
+        hello();
+      if (
+        nostr &&
+        ready &&
+        pending &&
+        retries < 3 &&
+        Date.now() - lastMoveSent >= 4000
+      ) {
+        retries++;
+        lastMoveSent = Date.now();
         send(host, { type: "move", move: pending });
+      }
     }
     if (hosting && relayCount && timedOut) {
       timedOut = false;
@@ -614,7 +670,11 @@ async function connect() {
     if (
       !timedOut &&
       Date.now() - last >
-        (!hosting && !peers.size && relayCount ? 40000 : 20000) &&
+        (!hosting && !peers.size && relayCount
+          ? 40000
+          : nostr && ready
+            ? idleMs + 12000
+            : 20000) &&
       (!hosting || ((nostr || !peers.size) && !relayCount))
     ) {
       timedOut = true;
@@ -640,7 +700,7 @@ async function connect() {
   }, 4000);
   document.addEventListener("visibilitychange", () => {
     log(document.hidden ? "Tab hidden" : "Tab visible");
-    if (!hosting) {
+    if (!hosting && !locked) {
       ready = false;
       render();
       if (!document.hidden) {

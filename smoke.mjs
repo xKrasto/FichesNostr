@@ -5,6 +5,7 @@ console.log(browser.version());
 const subs = new Map();
 const nostr = process.argv[2] !== "rtc";
 let dropHost = false;
+const traffic = new Map();
 async function phone() {
   const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
   page.setDefaultTimeout(18000);
@@ -26,6 +27,7 @@ async function phone() {
       if (type === "CLOSE") filters.delete(data);
       if (type === "EVENT") {
         if (nostr) {
+          traffic.set(data.id, Buffer.byteLength(raw));
           assert.equal(data.kind, 21111);
           assert.ok(!raw.includes("Alice") && !raw.includes("Bob"));
           if (dropHost && page === a) return;
@@ -44,6 +46,7 @@ const a = await phone(),
   b = await phone();
 try {
   await a.clock.install();
+  if (nostr) await b.clock.install();
   await a.goto("http://localhost:4173/peerfiches/");
   await b.goto(a.url());
   const site = "http://localhost:4173/**";
@@ -76,7 +79,29 @@ try {
   await b.waitForSelector('#results:has-text("20/20 · 0 duplicates")');
   console.log(await b.innerText("#results"));
   await a.click("#start");
+  await b.waitForSelector("#put:enabled");
+  if (nostr) {
+    traffic.clear();
+    await b.clock.runFor(19000);
+    console.log("Idle publishes in 19 seconds per relay", traffic.size);
+    assert.equal(traffic.size, 0);
+    await b.clock.runFor(5000);
+    await b.waitForTimeout(250);
+    console.log("Idle publishes and bytes through 24 seconds", traffic.size, [
+      ...traffic.values(),
+    ]);
+    assert.equal(traffic.size, 2);
+    assert.ok(Math.max(...traffic.values()) < 850);
+    dropHost = true;
+  }
   await a.click("#put");
+  if (nostr) {
+    await a.waitForSelector('#pot:text-is("10")');
+    await b.waitForTimeout(200);
+    assert.equal(await b.innerText("#pot"), "0");
+    dropHost = false;
+    await b.clock.runFor(24000);
+  }
   await b.waitForSelector('#pot:text-is("10")');
   await b.fill("#amount", "20");
   dropHost = nostr;
