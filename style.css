@@ -1,0 +1,142 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #092e29;
+  color: #f8f6e8;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 480px;
+  margin: auto;
+  padding: 22px 16px;
+}
+header,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  font-weight: 750;
+  font-size: 21px;
+  margin: 6px 0 28px;
+}
+i {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 5px dashed #fff3d3;
+  background: #da6244;
+  box-shadow:
+    inset 0 0 0 3px #da6244,
+    inset 0 0 0 4px white;
+}
+small,
+footer,
+p,
+summary,
+label {
+  color: #c1d9cc;
+  font-size: 14px;
+  font-weight: 450;
+}
+header small,
+.row b {
+  margin-left: auto;
+}
+section,
+details,
+.request {
+  background: #123e36;
+  border: 1px solid #326055;
+  border-radius: 20px;
+  padding: 20px;
+  margin: 12px 0;
+}
+h1,
+h2 {
+  margin: 0;
+  font:
+    normal 34px Georgia,
+    serif;
+}
+h2 {
+  font-size: 23px;
+  margin: 12px 0;
+}
+input,
+button,
+select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 6px 0 14px;
+  background: #fcfaef;
+  color: #10352e;
+}
+button {
+  background: #ffd07a;
+  font-weight: 700;
+  cursor: pointer;
+  margin: 14px 0 0;
+}
+button:disabled,
+fieldset:disabled {
+  opacity: 0.55;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 18px 0;
+}
+#awardBox {
+  margin-top: 24px;
+}
+details {
+  padding: 14px;
+}
+summary {
+  cursor: pointer;
+}
+canvas {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  height: auto !important;
+  border-radius: 10px;
+}
+#potBox,
+footer,
+#invite {
+  text-align: center;
+}
+#pot {
+  display: block;
+  color: #ffd07a;
+  font: bold 56px Georgia;
+  overflow-wrap: anywhere;
+}
+.row {
+  border-bottom: 1px solid #326055;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+#history {
+  font-size: 14px;
+  color: #c1d9cc;
+}
+footer {
+  padding: 22px;
+}
+[hidden] {
+  display: none !important;
+}

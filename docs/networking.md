@@ -1,0 +1,23 @@
+﻿# Networking decision
+
+Use [Trystero](https://github.com/dmotz/trystero) with its Nostr signaling adapter and direct WebRTC data channels for the first browser prototype. Choose Nostr explicitly. Pin the tested versions and record the effective relay and ICE configuration. No dedicated backend or TURN service is planned.
+
+## Joining a table
+
+1. Serve a static TypeScript app built with Vite from [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). Set the build base to the repository path.
+2. The host generates a fresh, unguessable room invitation. Put the room details and host identity in the URL fragment. Encode that same link in a QR code. Treat it as private and keep it out of logs.
+3. Guests scan once or open the link. Trystero exchanges connection details through public Nostr relays. Friends need internet access to join and may need it to reconnect. No personal Nostr account is planned.
+4. Once a direct channel opens, the host approves the guest. The host accepts moves and publishes the authoritative table snapshot over WebRTC. Keep balances and moves out of Nostr events.
+
+Trystero may connect peers in a mesh. The host's role is to order moves, independent of which peers have transport connections. Guests must accept snapshots only from the invited host. See the [ledger and reconnect rules](prototype.md).
+
+## Failure modes to test
+
+- Public Nostr relays can be unavailable or rate-limit requests. Show a timeout and retry option. Distinguish discovery, connecting and waiting for host approval where observable.
+- [STUN and TURN](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Protocols) serve different purposes. STUN helps discover addresses. TURN forwards traffic. Without TURN, some networks will fail even after successful signaling. Same Wi-Fi is optional and client isolation can block local connections.
+- Losing internet may leave an established local channel usable. Check actual channel health before freezing controls. Never assume a disconnected guest can rejoin offline.
+- Screen lock or browser suspension can interrupt the host. Pause moves until the host returns and sends a fresh snapshot.
+
+## Deferred alternatives
+
+[Manual QR signaling](qr-research.md) could support offline setup with preloaded clients. Revisit only if friends need to start games without internet. The [Pear mobile approach](https://github.com/holepunchto/pear-docs/blob/main/guide/making-a-bare-mobile-app.md) remains an option for native distribution. Its [DHT WebSocket bridge](https://github.com/holepunchto/hyperswarm-dht-relay) adds a separate service for browsers. Neither approach is part of the first prototype.

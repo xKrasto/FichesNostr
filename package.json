@@ -1,0 +1,25 @@
+{
+  "name": "peerfiches",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --experimental-strip-types --test ledger.test.mjs",
+    "build": "tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck main.ts && vite build --base=/peerfiches/",
+    "dev": "vite --base=/peerfiches/",
+    "preview": "vite preview --base=/peerfiches/",
+    "smoke": "node smoke.mjs",
+    "build:pages": "npm run build -- --base=/FichesNostr/ --outDir=dist-pages"
+  },
+  "dependencies": {
+    "idb-keyval": "6.3.0",
+    "qrcode": "1.5.4",
+    "trystero": "0.27.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "1.5.6",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  },
+  "type": "module",
+  "private": true
+}
