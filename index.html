@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#111114" />
   <title>FichesNostr</title
   >
-  <script type="module" crossorigin src="/FichesNostr/assets/index-s2xtsviu.js"></script>
-  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-B1nouUFz.css">
+  <script type="module" crossorigin src="/FichesNostr/assets/index-BKheOkCF.js"></script>
+  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-CyKHziYg.css">
 
   <body>
     <main>
@@ -96,6 +96,7 @@
           <div id="seats"></div>
           </div>
           <div id="lobbySettings" hidden></div>
+          <button id="lobbyOrder" hidden>Reorder players</button>
           <button id="start" hidden>Start game</button>
           <fieldset id="play" hidden>
             <div id="summaryBar">
@@ -117,7 +118,7 @@
               <p id="payout" aria-live="polite"></p>
               <div class="submit"><button id="cancelAward">Cancel</button><button id="award">Confirm payout</button></div>
             </div>
-            <div class="tools"><button id="openHistory">↺ History</button><button id="openSettings">Table settings ⚙</button></div>
+            <div class="tools"><button id="openHistory">↺ History</button><button id="afk" aria-pressed="false">🚽 AFK</button><button id="openSettings">Table settings ⚙</button></div>
           </fieldset>
           <dialog id="sheet" aria-labelledby="sheetTitle">
             <div class="sheetHead"><h2 id="sheetTitle"></h2><button id="closeSheet" aria-label="Close">×</button></div>
@@ -146,7 +147,13 @@
               <p id="changePreview" aria-live="polite"></p>
               <button id="applyChange" disabled>Apply change</button>
             </details>
+            <button id="openOrder" hidden>Reorder players</button>
           <button hidden id="newTable">New table</button>
+            </div>
+            <div id="orderPane" hidden>
+              <p id="orderNote">Arrange seats for table positions, turn order and blinds.</p>
+              <ol id="orderList"></ol>
+              <button id="orderDone">Done</button>
             </div>
             <div id="historyPane">
               <button id="historyUndo" hidden>Undo last move</button>
