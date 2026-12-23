@@ -6,7 +6,7 @@
   />
   <title>PeerFiches</title
   >
-  <script type="module" crossorigin src="/FichesNostr/assets/index-C9XJsbg8.js"></script>
+  <script type="module" crossorigin src="/FichesNostr/assets/index-Bccm85Zr.js"></script>
   <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-DBBCUn6-.css">
 
   <body>
@@ -30,7 +30,12 @@
             value="100"
             min="1"
         /></label>
-        <button id="enter">Create table</button>
+        <label id="modeLabel"
+          >Connection<select id="mode">
+            <option value="nostr">Nostr ? encrypted relay</option>
+            <option value="rtc">WebRTC ? direct</option>
+          </select></label
+        ><button id="enter">Create table</button>
         <details id="paste">
           <summary>Join with a link</summary>
           <input
