@@ -3,10 +3,16 @@ import assert from "node:assert/strict";
 const browser = await chromium.launch({ channel: "msedge" });
 console.log(browser.version());
 const subs = new Map();
+const nostr = process.argv[2] !== "rtc";
+let dropHost = false;
 async function phone() {
   const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
   page.setDefaultTimeout(18000);
   page.on("pageerror", (e) => console.error(e.name));
+  if (nostr)
+    await page.addInitScript(() => {
+      window.RTCPeerConnection = undefined;
+    });
   await page.routeWebSocket(/^wss:/, (ws) => {
     const filters = new Map();
     subs.set(ws, filters);
@@ -14,12 +20,17 @@ async function phone() {
     ws.onMessage((raw) => {
       const [type, data, f] = JSON.parse(raw);
       if (type === "REQ") {
-        filters.set(data, f["#x"]);
+        filters.set(data, f[nostr ? "#p" : "#x"]);
         ws.send(JSON.stringify(["EOSE", data]));
       }
       if (type === "CLOSE") filters.delete(data);
       if (type === "EVENT") {
-        const topic = data.tags.find((t) => t[0] === "x")[1];
+        if (nostr) {
+          assert.equal(data.kind, 21111);
+          assert.ok(!raw.includes("Alice") && !raw.includes("Bob"));
+          if (dropHost && page === a) return;
+        }
+        const topic = data.tags.find((t) => t[0] === (nostr ? "p" : "x"))[1];
         for (const [client, requests] of subs)
           for (const [id, topics] of requests)
             if (topics.includes(topic))
@@ -36,8 +47,9 @@ try {
   await a.goto("http://localhost:4173/peerfiches/");
   await b.goto(a.url());
   const site = "http://localhost:4173/**";
-  for (const page of [a, b]) await page.route(site, route => route.abort());
+  for (const page of [a, b]) await page.route(site, (route) => route.abort());
   await a.fill("#name", "Alice");
+  if (!nostr) await a.selectOption("#mode", "rtc");
   await a.click("#enter");
   await a.waitForSelector("#copy");
   await a.clock.fastForward(25000);
@@ -54,7 +66,9 @@ try {
   for (const page of [a, b]) {
     assert.match(
       await page.textContent("#events"),
-      /Bundled remote candidates · (host|srflx)/,
+      nostr
+        ? /Encrypted peer message received/
+        : /Bundled remote candidates · (host|srflx)/,
     );
   }
   await b.click("#session details:last-of-type summary");
@@ -65,8 +79,12 @@ try {
   await a.click("#put");
   await b.waitForSelector('#pot:text-is("10")');
   await b.fill("#amount", "20");
+  dropHost = nostr;
   await b.click("#put");
   await a.waitForSelector('#pot:text-is("30")');
+  dropHost = false;
+  await b.waitForSelector('#pot:text-is("30")');
+  await b.waitForSelector("#resend", { state: "hidden" });
   await a.selectOption("#winner", { index: 1 });
   await a.click("#award");
   await b.waitForSelector('#history:has-text("Bob #2 won 30")');

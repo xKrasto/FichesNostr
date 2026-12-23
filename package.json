@@ -6,11 +6,12 @@
     "build": "tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck main.ts && vite build --base=/peerfiches/",
     "dev": "vite --base=/peerfiches/",
     "preview": "vite preview --base=/peerfiches/",
-    "smoke": "node smoke.mjs",
+    "smoke": "node smoke.mjs && node smoke.mjs rtc",
     "build:pages": "npm run build -- --base=/FichesNostr/ --outDir=dist-pages"
   },
   "dependencies": {
     "idb-keyval": "6.3.0",
+    "nostr-tools": "2.26.1",
     "qrcode": "1.5.4",
     "trystero": "0.27.0"
   },

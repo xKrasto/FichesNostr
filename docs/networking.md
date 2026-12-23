@@ -1,5 +1,13 @@
 ﻿# Networking decision
 
+## Nostr gameplay experiment
+
+New tables default to signed ephemeral Nostr events (kind 21111) via nostr-tools 2.26.1. Each room uses fresh per-browser keys stored in IndexedDB. Invitations carry the 64-character host public key. Older 22-character host IDs still select Trystero. No WebRTC connection is created in Nostr mode.
+
+Guests send requests to the host. The host sends each approved guest a separate NIP-44 v2 encrypted snapshot. Relays see public keys, timing and ciphertext sizes and could retain events. Keep invitation links private. Relay availability and delivery are best effort. Clients deduplicate events, refresh every four seconds and automatically resend an unacknowledged move up to three times with the same action ID. The host ledger handles duplicate actions. Device clocks should be within 90 seconds.
+
+## Original WebRTC mode
+
 Use [Trystero](https://github.com/dmotz/trystero) with its Nostr signaling adapter and direct WebRTC data channels for the first browser prototype. Choose Nostr explicitly. Pin the tested versions and record the effective relay and ICE configuration. No dedicated backend or TURN service is planned.
 
 ## Joining a table

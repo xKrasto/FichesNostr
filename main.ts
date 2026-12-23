@@ -1,4 +1,6 @@
-﻿import {
+import { relayTable } from "./nostr";
+import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import {
   joinRoom,
   getRelaySockets,
   createUserIdentity,
@@ -22,7 +24,11 @@ const input = (id: string) => el(id) as HTMLInputElement;
 const say = (message: string) => (el("status").textContent = message);
 const uuid = () => crypto.randomUUID();
 const parse = (hash: string) => {
-  if (!/^#[a-f0-9-]{36}\.[a-f0-9-]{36}\.[A-Za-z0-9]{22}$/.test(hash))
+  if (
+    !/^#[a-f0-9-]{36}\.[a-f0-9-]{36}\.(?:[A-Za-z0-9]{22}|[a-f0-9]{64})$/.test(
+      hash,
+    )
+  )
     throw Error("Invalid invitation.");
   return hash.slice(1).split(".");
 };
@@ -41,7 +47,7 @@ el("retry").onclick = () => location.reload();
 if (location.hash) showJoin();
 function showJoin() {
   say("");
-  el("stackLabel").hidden = el("paste").hidden = true;
+  el("modeLabel").hidden = el("stackLabel").hidden = el("paste").hidden = true;
   el("intro").textContent = "Your friend will approve your seat.";
   el("enter").textContent = "Join table";
 }
@@ -70,14 +76,22 @@ async function connect() {
   const [room, secret, invited] = fresh
     ? [uuid(), uuid(), ""]
     : parse(location.hash);
-  const key = "key:" + room;
+  const nostr = fresh ? input("mode").value === "nostr" : invited.length === 64;
+  const key = (nostr ? "nostr:" : "key:") + room;
   const saved = await get<string>(key);
   if (!saved && localStorage.getItem("host:" + room) === invited)
     throw Error("Host identity lost. This table has ended.");
-  const identity = saved
-    ? await importUserIdentity(saved)
-    : await createUserIdentity();
-  const me = identity.userId;
+  const signingKey = nostr
+    ? saved
+      ? Uint8Array.from(JSON.parse(saved))
+      : generateSecretKey()
+    : undefined;
+  const identity = nostr
+    ? undefined
+    : saved
+      ? await importUserIdentity(saved)
+      : await createUserIdentity();
+  const me = signingKey ? getPublicKey(signingKey) : identity!.userId;
   const host = invited || me;
   const hosting = host === me;
   const db = "ledger:" + room;
@@ -88,7 +102,13 @@ async function connect() {
     localStorage.setItem("host:" + room, host);
     history.replaceState(null, "", "#" + [room, secret, host].join("."));
   }
-  if (!saved) await set(key, exportUserIdentity(identity));
+  if (!saved)
+    await set(
+      key,
+      signingKey
+        ? JSON.stringify([...signingKey])
+        : exportUserIdentity(identity!),
+    );
   if (hosting) {
     table = (await get<Ledger>(db))?.table;
     if (!table || table.host !== host)
@@ -113,70 +133,84 @@ async function connect() {
   log(hosting ? "Host started" : "Guest looking for host");
   let attempt = 0;
   let remoteSeen = false;
-  class DiagnosticPeer extends RTCPeerConnection {
-    constructor(config?: RTCConfiguration) {
-      super(config);
-      const tag = "RTC " + ++attempt + " · ";
-      const types = new Set<string>();
-      let remote = false;
-      this.addEventListener("signalingstatechange", () => {
-        if (!remote && this.remoteDescription) {
-          remote = true;
-          remoteSeen = true;
-          log(tag + "Received remote " + this.remoteDescription.type);
-          const candidates = Array.from(
-            this.remoteDescription.sdp.matchAll(
-              /^a=candidate:.*? typ (host|srflx|prflx|relay)\b/gm,
-            ),
-            (match) => match[1],
-          );
-          log(
-            tag +
-              "Bundled remote candidates · " +
-              (candidates.join(", ") || "none"),
-          );
-        }
-      });
-      this.addEventListener("icecandidate", ({ candidate }) => {
-        const type = candidate?.type;
-        if (type && !types.has(type)) {
-          types.add(type);
-          log(tag + "Local candidate " + type);
-        }
-      });
-      this.addEventListener("icecandidateerror", (e) =>
-        log(tag + "STUN error " + e.errorCode),
-      );
-      this.addEventListener("iceconnectionstatechange", () =>
-        log(tag + "ICE " + this.iceConnectionState),
-      );
-      this.addEventListener("connectionstatechange", () =>
-        log(tag + "Transport " + this.connectionState),
-      );
-    }
+  function rtcPeer() {
+    return class DiagnosticPeer extends RTCPeerConnection {
+      constructor(config?: RTCConfiguration) {
+        super(config);
+        const tag = "RTC " + ++attempt + " · ";
+        const types = new Set<string>();
+        let remote = false;
+        this.addEventListener("signalingstatechange", () => {
+          if (!remote && this.remoteDescription) {
+            remote = true;
+            remoteSeen = true;
+            log(tag + "Received remote " + this.remoteDescription.type);
+            const candidates = Array.from(
+              this.remoteDescription.sdp.matchAll(
+                /^a=candidate:.*? typ (host|srflx|prflx|relay)\b/gm,
+              ),
+              (match) => match[1],
+            );
+            log(
+              tag +
+                "Bundled remote candidates · " +
+                (candidates.join(", ") || "none"),
+            );
+          }
+        });
+        this.addEventListener("icecandidate", ({ candidate }) => {
+          const type = candidate?.type;
+          if (type && !types.has(type)) {
+            types.add(type);
+            log(tag + "Local candidate " + type);
+          }
+        });
+        this.addEventListener("icecandidateerror", (e) =>
+          log(tag + "STUN error " + e.errorCode),
+        );
+        this.addEventListener("iceconnectionstatechange", () =>
+          log(tag + "ICE " + this.iceConnectionState),
+        );
+        this.addEventListener("connectionstatechange", () =>
+          log(tag + "Transport " + this.connectionState),
+        );
+      }
+    };
   }
-  const net = joinRoom(
-    {
-      appId: "peerfiches-v1",
-      identity,
-      rtcPolyfill: DiagnosticPeer,
-      // Include candidates in SDP so separate relay events cannot be lost.
-      trickleIce: false,
-      password: secret,
-      relayConfig: {
-        urls: [
-          "wss://relay.damus.io",
-          "wss://nos.lol",
-          "wss://relay.primal.net",
-        ],
-        redundancy: 3,
-      },
-      rtcConfig: { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] },
-      turnConfig: [],
-    },
-    room,
-  );
-  const wire = net.makeAction<string>("table");
+  const urls = [
+    "wss://relay.damus.io",
+    "wss://nos.lol",
+    "wss://relay.primal.net",
+  ];
+  const net = nostr
+    ? undefined
+    : joinRoom(
+        {
+          appId: "peerfiches-v1",
+          identity,
+          rtcPolyfill: rtcPeer(),
+          // Include candidates in SDP so separate relay events cannot be lost.
+          trickleIce: false,
+          password: secret,
+          relayConfig: {
+            urls,
+            redundancy: 3,
+          },
+          rtcConfig: {
+            iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }],
+          },
+          turnConfig: [],
+        },
+        room,
+      );
+  const wire = net?.makeAction<string>("table");
+  log(nostr ? "Nostr ? encrypted messages" : "WebRTC ? direct channel");
+  const relay = signingKey
+    ? relayTable(urls, signingKey, me, host, room, receive, log, () => {
+        checkRelays();
+        if (!hosting && !peers.has(host)) hello();
+      })
+    : undefined;
   function log(message: string) {
     lines.push(new Date().toISOString().slice(11, 19) + " UTC · " + message);
     if (lines.length > 60) lines.shift();
@@ -198,37 +232,40 @@ async function connect() {
     timedOut = false;
   const observed = new WeakSet<WebSocket>();
   function checkRelays() {
-    const sockets = Object.values(getRelaySockets());
-    for (const socket of sockets) {
-      if (observed.has(socket)) continue;
-      observed.add(socket);
-      const seen = new Set<string>();
-      socket.addEventListener("message", ({ data }) => {
-        try {
-          const [kind, , accepted] = JSON.parse(data);
-          const label =
-            kind === "OK"
-              ? accepted === true
-                ? "publish accepted"
-                : "publish refused"
-              : kind === "EVENT"
-                ? "event received"
-                : kind === "EOSE"
-                  ? "subscription ready"
-                  : kind === "CLOSED"
-                    ? "subscription closed"
-                    : kind === "AUTH"
-                      ? "authentication requested"
-                      : "";
-          if (label && !seen.has(label)) {
-            seen.add(label);
-            log(new URL(socket.url).hostname + " · " + label);
+    const sockets = relay
+      ? [...relay.sockets.values()]
+      : Object.values(getRelaySockets());
+    if (!relay)
+      for (const socket of sockets) {
+        if (observed.has(socket)) continue;
+        observed.add(socket);
+        const seen = new Set<string>();
+        socket.addEventListener("message", ({ data }) => {
+          try {
+            const [kind, , accepted] = JSON.parse(data);
+            const label =
+              kind === "OK"
+                ? accepted === true
+                  ? "publish accepted"
+                  : "publish refused"
+                : kind === "EVENT"
+                  ? "event received"
+                  : kind === "EOSE"
+                    ? "subscription ready"
+                    : kind === "CLOSED"
+                      ? "subscription closed"
+                      : kind === "AUTH"
+                        ? "authentication requested"
+                        : "";
+            if (label && !seen.has(label)) {
+              seen.add(label);
+              log(new URL(socket.url).hostname + " · " + label);
+            }
+          } catch {
+            /* Ignore unrecognized relay frames. */
           }
-        } catch {
-          /* Ignore unrecognized relay frames. */
-        }
-      });
-    }
+        });
+      }
     relayCount = sockets.filter((s) => s.readyState === WebSocket.OPEN).length;
     const summary =
       sockets
@@ -243,9 +280,16 @@ async function connect() {
     if (previous !== summary) log(summary);
     previous = summary;
     el("health").textContent =
-      relayCount + " relays open · " + peers.size + " direct";
+      relayCount +
+      " relays open · " +
+      (nostr ? "Nostr" : peers.size + " direct");
+    if (nostr && !hosting && !relayCount && ready) {
+      ready = false;
+      say("Relays disconnected. Reconnecting?");
+      render();
+    }
   }
-  net.onError(({ code }) => {
+  net?.onError(({ code }) => {
     log("Trystero · " + code);
     if (code === "peer-connect-failed" || code === "handshake-failed") {
       say("Direct connection failed. Check both networks and retry.");
@@ -253,20 +297,29 @@ async function connect() {
     }
   });
   const peers = new Map<string, string>();
-  checkRelays();
-  setInterval(checkRelays, 1500);
+
   const requests = new Map<string, string>();
   const admitted = new Set<string>();
   const send = (user: string, msg: Packet) => {
+    if (relay) {
+      try {
+        relay.send(user, JSON.stringify(msg));
+      } catch {
+        say("Message failed. Retry connection.");
+      }
+      return;
+    }
     const target = peers.get(user);
     if (target)
-      void wire
+      void wire!
         .send(JSON.stringify(msg), { target })
         .catch(() => say("Delivery failed. Retry connection."));
   };
   const hello = () => send(host, { type: "hello", name, secret });
   let last = Date.now(),
     ready = hosting;
+  checkRelays();
+  setInterval(checkRelays, 1500);
   const pendingKey = "move:" + room;
   let pending: Move | undefined = JSON.parse(
     sessionStorage.getItem(pendingKey) || "null",
@@ -372,6 +425,7 @@ async function connect() {
     if (!ready || !table || pending) return;
     const m = { room, id: uuid(), revision: table.revision, ...fields };
     if (hosting) return commit((l) => move(l, me, m));
+    retries = 0;
     pending = m;
     sessionStorage.setItem(pendingKey, JSON.stringify(m));
     send(host, { type: "move", move: m });
@@ -403,14 +457,23 @@ async function connect() {
     duplicates = 0;
     began = performance.now();
     el("results").textContent = "Waiting for replies…";
-    for (let n = 1; n <= 20; n++) send(partner, { type: "ping", run, n });
     const current = run;
-    setTimeout(() => {
-      if (run === current && replies.size < 20)
-        el("results").textContent += " Timed out.";
-    }, 10000);
+    for (let n = 1; n <= 20; n++)
+      setTimeout(
+        () => {
+          if (run === current) send(partner, { type: "ping", run, n });
+        },
+        nostr ? (n - 1) * 300 : 0,
+      );
+    setTimeout(
+      () => {
+        if (run === current && replies.size < 20)
+          el("results").textContent += " Timed out.";
+      },
+      nostr ? 16000 : 10000,
+    );
   };
-  net.onPeerJoin(({ userId: id, peerId }) => {
+  net?.onPeerJoin(({ userId: id, peerId }) => {
     if (!hosting && id !== host) return;
     peers.set(id, peerId);
     log("WebRTC channel open");
@@ -421,7 +484,7 @@ async function connect() {
     say("Direct channel open");
     if (!hosting) hello();
   });
-  net.onPeerLeave(({ userId: id, peerId }) => {
+  net?.onPeerLeave(({ userId: id, peerId }) => {
     if (peers.get(id) !== peerId) return;
     peers.delete(id);
     if (!peers.size) remoteSeen = false;
@@ -434,8 +497,10 @@ async function connect() {
     el("retry").hidden = false;
     render();
   });
-  wire.onMessage((raw, { userId: id, peerId }) => {
-    if (peers.get(id) !== peerId) return;
+  wire?.onMessage((raw, { userId: id, peerId }) => {
+    if (peers.get(id) === peerId) receive(raw, id);
+  });
+  function receive(raw: string, id: string) {
     let p: Packet;
     try {
       p = JSON.parse(raw);
@@ -443,6 +508,17 @@ async function connect() {
       return;
     }
     if (!p) return;
+    if (nostr) {
+      if (
+        hosting &&
+        !peers.has(id) &&
+        (p.type !== "hello" || p.secret !== secret)
+      )
+        return;
+      if (!hosting && id !== host) return;
+      if (!peers.has(id)) log("Encrypted peer message received");
+      peers.set(id, id);
+    }
     if (p.type === "ping")
       return send(id, { type: "pong", run: p.run, n: p.n });
     if (p.type === "pong" && p.run === run && partner === id) {
@@ -490,7 +566,7 @@ async function connect() {
       timedOut = false;
       last = Date.now();
       el("retry").hidden = true;
-      if (p.type === "waiting" || p.type === "locked") {
+      if (!table && (p.type === "waiting" || p.type === "locked")) {
         if (
           !el("status").textContent?.startsWith("Waiting for host approval") &&
           p.type === "waiting"
@@ -522,9 +598,14 @@ async function connect() {
         if (changed || p.ack) render();
       }
     }
-  });
+  }
+  let retries = 0;
   setInterval(() => {
-    if (!hosting && !document.hidden) hello();
+    if (!hosting && !document.hidden) {
+      hello();
+      if (nostr && ready && pending && retries++ < 3)
+        send(host, { type: "move", move: pending });
+    }
     if (hosting && relayCount && timedOut) {
       timedOut = false;
       say("Waiting for a friend");
@@ -532,18 +613,24 @@ async function connect() {
     }
     if (
       !timedOut &&
-      Date.now() - last > (!hosting && !peers.size && relayCount ? 40000 : 20000) &&
-      (!hosting || (!peers.size && !relayCount))
+      Date.now() - last >
+        (!hosting && !peers.size && relayCount ? 40000 : 20000) &&
+      (!hosting || ((nostr || !peers.size) && !relayCount))
     ) {
       timedOut = true;
       ready = hosting;
-      const reason = peers.size
-        ? "Host stopped responding. Keep the host tab visible."
-        : !relayCount
+      const reason =
+        nostr && !relayCount
           ? "No Nostr relay connected. Check internet access."
-          : remoteSeen
-            ? "WebRTC negotiation started but the channel is not open yet."
-            : "No WebRTC offer or answer received yet. Keep both tabs visible.";
+          : peers.size
+            ? "Host stopped responding. Keep the host tab visible."
+            : !relayCount
+              ? "No Nostr relay connected. Check internet access."
+              : nostr
+                ? "No host reply via Nostr. Keep both tabs visible."
+                : remoteSeen
+                  ? "WebRTC negotiation started but the channel is not open yet."
+                  : "No WebRTC offer or answer received yet. Keep both tabs visible.";
       say(reason);
       log("Timeout · " + reason);
       (el("diagnostics") as HTMLDetailsElement).open = true;

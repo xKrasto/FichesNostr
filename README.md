@@ -4,7 +4,7 @@
 
 A shared tray of virtual chips for friends playing around a table or on a call. Open a link, pick a name and play from a phone or laptop. No accounts, payments or cash value.
 
-[Open PeerFiches](https://xkrasto.github.io/FichesNostr/) · Public Nostr relays introduce players and direct WebRTC channels carry play. Keep the host tab visible. Some networks and VPNs may block direct connections.
+[Open PeerFiches](https://xkrasto.github.io/FichesNostr/) · New tables default to encrypted Nostr messages. Choose WebRTC when creating a table to try direct connections instead. The invite selects the same mode for guests. Keep the host tab visible.
 
 ## GitHub Pages
 
