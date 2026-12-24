@@ -14,6 +14,8 @@ import QRCode from "qrcode";
 import {
   create,
   approve,
+  admitLate,
+  setSeatAccess,
   start,
   move,
   type Ledger,
@@ -64,7 +66,6 @@ el("open").onclick = () => {
   }
 };
 window.onhashchange = () => location.reload();
-el("retry").onclick = () => location.reload();
 const localRoom = /^solo-([a-f0-9-]{36})$/.exec(inviteToken())?.[1];
 let localSetup = false;
 function setup(path: "create" | "local" | "paste" | "join") {
@@ -105,11 +106,15 @@ if (localRoom || (inviteToken() && savedTable === inviteToken())) {
 }
 
 type Packet =
+  | { type: "leave"; token: string }
+  | { type: "left"; token: string }
+  | { type: "removed"; revision: number }
   | { type: "hello"; secret: string; name: string; revision?: number }
   | { type: "current"; revision: number }
   | { type: "state"; table: Table; ack?: string; error?: string }
   | { type: "move"; move: Move }
-  | { type: "waiting" | "locked" | "declined" }
+  | { type: "waiting"; hand?: boolean }
+  | { type: "locked" | "declined" }
   | { type: "ping" | "pong"; run: string; n: number };
 
 async function connect() {
@@ -278,13 +283,7 @@ async function connect() {
   const relay = signingKey
     ? relayTable(urls, signingKey, me, host, room, receive, log, () => {
         checkRelays();
-        if (
-          !hosting &&
-          !document.hidden &&
-          (!ready || !peers.has(host)) &&
-          Date.now() - lastHello > 1000
-        )
-          hello();
+        scheduleSync();
       })
     : undefined;
   function log(message: string) {
@@ -375,11 +374,24 @@ async function connect() {
   const peers = new Map<string, string>();
 
   const requests = new Map<string, string>();
+  const requestTimes = new Map<string, number>();
+  const buyIns = new Map<string, string>();
   const declined = new Set<string>();
   const admitted = new Set<string>();
+  const seenAt = new Map<string, number>();
+  const absent = new Map<string, string>();
+  const joinedAt = Date.now();
+  function presence(id: string) {
+    if (table?.blocked?.includes(id)) return "Revoked";
+    return absent.get(id) ?? "";
+  }
+  function heard(id: string) {
+    seenAt.set(id, Date.now());
+    if (absent.delete(id)) render();
+  }
   // Persisted seats are bound to verified room keys, even after a host reload.
   if (nostr && hosting && table)
-    for (const seat of table.seats) if (seat.id !== me) admitted.add(seat.id);
+    for (const seat of table.seats) if (seat.id !== me && !table.blocked?.includes(seat.id)) admitted.add(seat.id);
   const send = (user: string, msg: Packet) => {
     if (relay) {
       try {
@@ -398,8 +410,9 @@ async function connect() {
   let lastHello = 0,
     locked = false,
     awaitingApproval = false;
+  let leaving = "", removedAt = -1;
   const hello = () => {
-    if (locked) return;
+    if (locked || leaving) return;
     lastHello = Date.now();
     // Older hosts ignore revision and return a full snapshot.
     send(host, {
@@ -468,6 +481,66 @@ async function connect() {
     if (key === "Order" && table) renderOrder(table);
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
+  }
+  el("lastSummary").onclick = () => showPane("Summary", "Last known standings");
+  function finishLeave() {
+    sessionStorage.removeItem("table");
+    location.assign(location.pathname);
+  }
+  el("leaveTable").onclick = () => {
+    if (leaving || !confirm(pending
+      ? "Your move may already have counted. Leave with its outcome unknown?"
+      : "Leave this table? Your chips stay at the table.")) return;
+    if (!ready || locked) return finishLeave();
+    sheet.close();
+    leaving = uuid();
+    ready = false;
+    render();
+    send(host, { type: "leave", token: leaving });
+    setTimeout(finishLeave, 1500);
+  };
+  const lateJoin = el("lateJoin") as HTMLSelectElement;
+  lateJoin.onchange = async () => {
+    if (!hosting || solo) return;
+    const locked = lateJoin.value === "locked";
+    lateJoin.disabled = true;
+    await commit(l => {
+      l.table.lateLocked = locked;
+      l.table.revision++;
+    });
+    lateJoin.disabled = false;
+    lateJoin.value = table?.lateLocked ? "locked" : "approval";
+  };
+  function changeAccess(t: Table, id: string, name: string) {
+    const allow = !!t.blocked?.includes(id);
+    const question = allow ? "Allow " + name + " to rejoin?" : t.started
+      ? "Kick " + name + " from this table? Their seat, bets and stack stay in play."
+      : "Remove " + name + " from this lobby and block this identity?";
+    if (!confirm(question)) return;
+    sheet.close();
+    void commit(l => setSeatAccess(l.table, id, allow, t.revision)).then(saved => {
+      if (!saved) return;
+      if (allow) absent.set(id, "Awaiting rejoin");
+      say(allow ? "Access restored. Ask the player to reopen the invite." :
+        t.started ? "Access revoked. Seat and chips retained." : "Player removed.");
+      render();
+    });
+  }
+  function renderRecovery() {
+    if (hosting || !table) return;
+    const age = Math.max(0, Math.floor((Date.now() - last) / 1000));
+    const note = removedAt >= 0 ? "Access revoked by host." : leaving ? "Leaving table..." :
+      ready ? "" : (age >= 90 ? "Host unreachable" : "Waiting for host") +
+        " - last reply " + age + "s ago. Reconnecting...";
+    el("recovery").hidden = !note;
+    el("connectionNote").textContent = note;
+    el("lastSummary").hidden = !table.started;
+    el("staleNote").hidden = !note;
+    el("staleNote").textContent = note ? "Last known balances may be stale. This is not a final settlement." +
+      (pending ? " Your last move is unconfirmed." : "") : "";
+    el("leaveTable").hidden = false;
+    const parent = note ? el("recovery") : table.started ? el("settingsPane") : el("board");
+    if (el("leaveTable").parentElement !== parent) parent.append(el("leaveTable"));
   }
   el("lobbyOrder").onclick = () => showPane("Order", "Reorder players");
   el("orderDone").onclick = () => sheet.close();
@@ -714,7 +787,11 @@ async function connect() {
     const s = t.seats[i];
     const label = s.name + " #" + (i + 1);
     const hand = t.poker?.hand;
+    el("seatAccess").hidden = !hosting || solo || s.id === me;
+    el("seatAccess").textContent = t.blocked?.includes(s.id) ? "Allow rejoin" : "Kick player";
+    el("seatAccess").onclick = () => changeAccess(t, s.id, label);
     el("seatInfo").textContent = [
+      presence(s.id),
       (t.contributed?.[i] ?? 0) + " in pot",
       s.balance + " stack",
       s.afk ? "🚽 AFK" : "",
@@ -834,28 +911,57 @@ async function connect() {
   };
   let displayed: Table | undefined;
   function render() {
+    const editing = document.activeElement instanceof HTMLInputElement
+      ? document.activeElement.dataset.request : undefined;
     el("requests").replaceChildren();
     const t = table;
     if (!t) return;
     el("board").hidden = false;
-    el("invite").hidden = !hosting || t.started;
+    renderRecovery();
+    el("latePolicy").hidden = !hosting || solo;
+    lateJoin.value = t.lateLocked ? "locked" : "approval";
+    if (hosting && !solo && t.started) {
+      const invites = el("inviteDuringPlay");
+      if (el("invite").parentElement !== invites) {
+        invites.append(el("invite"));
+        invites.before(el("latePolicy"));
+      }
+      invites.hidden = !!t.lateLocked;
+    }
+    el("invite").hidden = !hosting || solo || (t.started && !!t.lateLocked);
     el("lobbySettings").hidden = !hosting || t.started;
-    if (hosting && !t.started)
+    if (hosting && (!t.started || !t.lateLocked))
       for (const [id, n] of requests) {
         const button = document.createElement("button");
         button.textContent = "Approve " + n + " · " + id.slice(-5);
-        button.onclick = () => commit((l) => approve(l.table, id, n), id);
+        const request = document.createElement("div");
+        if (t.started) {
+          const chips = document.createElement("input");
+          chips.dataset.request = id;
+          chips.type = "number";
+          chips.min = "1";
+          chips.inputMode = "numeric";
+          chips.setAttribute("aria-label", "Starting chips for " + n);
+          chips.value = buyIns.get(id) ?? String(t.stack);
+          chips.oninput = () => buyIns.set(id, chips.value);
+          button.disabled = !!t.poker?.hand;
+          if (button.disabled) button.textContent = n + " - after hand";
+          button.onclick = () => commit(l => admitLate(l, id, n, chips.valueAsNumber), id);
+          request.append(chips);
+        } else button.onclick = () => commit(l => approve(l.table, id, n), id);
         const decline = document.createElement("button");
         decline.textContent = "Decline";
         decline.onclick = () => {
+          buyIns.delete(id);
+          requestTimes.delete(id);
           declined.add(id);
           requests.delete(id);
           send(id, { type: "declined" });
           render();
         };
-        const request = document.createElement("div");
         request.append(button, decline);
         el("requests").append(request);
+        if (editing === id) request.querySelector("input")?.focus({ preventScroll: true });
       }
     el("heading").textContent = t.started
       ? "Players · " + t.seats.length
@@ -902,6 +1008,7 @@ async function connect() {
           t.turn != null && !s.balance ? "All-in" : "",
       ].filter(Boolean) : [];
       if (s.afk) tags.unshift("AFK");
+      if (presence(s.id)) tags.unshift(presence(s.id));
       player.textContent = [s.name, ...tags].join(" · ");
       if (t.started) {
         row.setAttribute("aria-label", label + ", " + contributed + " in pot, " +
@@ -965,6 +1072,12 @@ async function connect() {
         mark.title = "AFK";
         mark.setAttribute("aria-label", "AFK");
         row.append(mark);
+      }
+      if (!t.started && hosting && !solo && s.id !== me) {
+        const remove = document.createElement("button");
+        remove.textContent = "Remove";
+        remove.onclick = () => changeAccess(t, s.id, label);
+        row.append(remove);
       }
       el("seats").append(row);
     });
@@ -1032,13 +1145,21 @@ async function connect() {
     if (!next) return;
     const changed = table?.revision !== next.revision;
     table = next;
-    if (!error && requests.has(actor)) {
+    if (!error && !ack && actor !== me && next.seats.some(s => s.id === actor) && !next.blocked?.includes(actor)) {
+      seenAt.set(actor, Date.now());
+      requestTimes.delete(actor);
+      buyIns.delete(actor);
       requests.delete(actor);
       admitted.add(actor);
     }
-    if (next.started) {
+    if (next.started && next.lateLocked) {
+      requestTimes.clear();
+      buyIns.clear();
       for (const id of requests.keys()) send(id, { type: "locked" });
       requests.clear();
+    }
+    for (const id of next.blocked ?? []) {
+      if (admitted.delete(id)) send(id, { type: "removed", revision: next.revision });
     }
     // Duplicate and rejected moves only need a response to the sender.
     for (const id of admitted) {
@@ -1079,11 +1200,10 @@ async function connect() {
         }
       });
     }
-    retries = 0;
-    lastMoveSent = Date.now();
+    retryDelay = 3000;
     pending = m;
     sessionStorage.setItem(pendingKey, JSON.stringify(m));
-    send(host, { type: "move", move: m });
+    retryPending();
     say("Waiting for confirmation…");
     render();
   }
@@ -1094,9 +1214,17 @@ async function connect() {
       kind: "award",
       recipients: [...winners].map(i => table!.seats[i].id),
     });
-  el("resend").onclick = () => {
-    if (pending) send(host, { type: "move", move: pending });
-  };
+  let retryDelay = 3000;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  function retryPending() {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    if (!pending || !ready || hosting || document.hidden || locked) return;
+    send(host, { type: "move", move: pending });
+    retryTimer = setTimeout(retryPending, retryDelay * (0.8 + Math.random() * 0.2));
+    retryDelay = Math.min(30000, retryDelay * 2);
+  }
+  el("resend").onclick = retryPending;
 
   if (solo && table) {
     el("context").textContent = "Solo · This device";
@@ -1158,7 +1286,7 @@ async function connect() {
     last = Date.now();
     el("retry").hidden = true;
     say("Direct channel open");
-    if (!hosting) hello();
+    if (!hosting) scheduleSync();
   });
   net?.onPeerLeave(({ userId: id, peerId }) => {
     if (peers.get(id) !== peerId) return;
@@ -1167,8 +1295,11 @@ async function connect() {
     log("WebRTC channel closed");
     checkRelays();
     requests.delete(id);
+    requestTimes.delete(id);
+    buyIns.delete(id);
     admitted.delete(id);
     if (!hosting) ready = false;
+    else if (!absent.has(id) && table?.seats.some(s => s.id === id)) absent.set(id, "No signal");
     say("Disconnected · reconnecting…");
     el("retry").hidden = false;
     render();
@@ -1196,6 +1327,15 @@ async function connect() {
       if (!peers.has(id)) log("Encrypted peer message received");
       peers.set(id, id);
     }
+    if (!hosting && leaving) {
+      if (p.type === "left" && p.token === leaving) finishLeave();
+      return;
+    }
+    if (hosting && table?.blocked?.includes(id)) {
+      if (p.type === "hello" || p.type === "move")
+        send(id, { type: "removed", revision: table.revision });
+      return;
+    }
     if (p.type === "ping")
       return send(id, { type: "pong", run: p.run, n: p.n });
     if (p.type === "pong" && p.run === run && partner === id) {
@@ -1213,6 +1353,13 @@ async function connect() {
     }
     if (hosting) {
       if (document.hidden) return;
+      if (p.type === "leave" && admitted.has(id)) {
+        absent.set(id, "Left");
+        admitted.delete(id);
+        send(id, { type: "left", token: p.token });
+        render();
+        return;
+      }
       if (
         p.type === "hello" &&
         p.secret === secret &&
@@ -1220,17 +1367,21 @@ async function connect() {
         p.name.trim()
       ) {
         if (table!.seats.some((s) => s.id === id)) {
+          heard(id);
           admitted.add(id);
           if (nostr && p.revision === table!.revision)
             send(id, { type: "current", revision: table!.revision });
           else send(id, { type: "state", table: table! });
-        } else if (table!.started) send(id, { type: "locked" });
+        } else if (table!.started && table!.lateLocked) send(id, { type: "locked" });
         else if (declined.has(id)) send(id, { type: "declined" });
         else {
-          if (!requests.has(id)) log("Join request received");
-          requests.set(id, p.name.trim().slice(0, 24));
-          send(id, { type: "waiting" });
-          render();
+          requestTimes.set(id, Date.now());
+          send(id, { type: "waiting", hand: !!table!.poker?.hand });
+          if (!requests.has(id)) {
+            log("Join request received");
+            requests.set(id, p.name.trim().slice(0, 24));
+            render();
+          }
         }
       } else if (
         p.type === "move" &&
@@ -1238,12 +1389,27 @@ async function connect() {
         p.move &&
         typeof p.move.id === "string"
       ) {
+        heard(id);
         const m = p.move;
         void commit((l) => move(l, id, m), id, m.id);
       }
     } else if (id === host) {
+      if (p.type === "removed" && Number.isSafeInteger(p.revision) &&
+          p.revision >= (table?.revision ?? 0)) {
+        removedAt = Math.max(removedAt, p.revision);
+        ready = false;
+        locked = true;
+        sheet.close();
+        say("Access revoked. Reopen the invite if the host restores access.");
+        el("returnHome").hidden = false;
+        el("retry").hidden = true;
+        render();
+        return;
+      }
+      if (removedAt >= 0 && p.type !== "state") return;
       if (p.type === "current" && (!ready || table?.revision !== p.revision))
         return;
+      if (p.type === "current" && retryTimer === undefined) retryPending();
       if (timedOut) log("Host responding again");
       timedOut = false;
       last = Date.now();
@@ -1259,23 +1425,39 @@ async function connect() {
           log("Host received request · awaiting approval");
         say(
           p.type === "waiting"
-            ? "Waiting for host approval"
+            ? (p.hand ? "Waiting for the hand to finish and host approval" : "Waiting for host approval")
             : p.type === "declined" ? "The host declined your seat request." : "Seats locked. No late joins.",
         );
       }
       if (
         !document.hidden &&
         p.type === "state" &&
-        p.table.room === room &&
+        p.table?.room === room &&
         p.table.host === host &&
-        p.table.revision >= (table?.revision ?? 0)
+        Number.isSafeInteger(p.table.revision) &&
+        p.table.revision >= 0
       ) {
-        const changed = !ready || table?.revision !== p.table.revision;
-        if (!ready) log("Host snapshot received");
-        table = p.table;
-        awaitingApproval = false;
-        ready = true;
-        if (p.ack && p.ack === pending?.id) {
+        if (removedAt >= 0) {
+          if (p.table.revision <= removedAt || p.table.blocked?.includes(me) ||
+              !p.table.seats.some(s => s.id === me)) return;
+          removedAt = -1;
+        }
+        // A newer broadcast can overtake the receipt for our own move.
+        const stale = p.table.revision < (table?.revision ?? 0);
+        const confirmed = !!pending && p.ack === pending.id;
+        if (stale && !confirmed) return;
+        const changed = !stale && (!ready || table?.revision !== p.table.revision);
+        if (!stale) {
+          if (!ready) log("Host snapshot received");
+          table = p.table;
+          locked = false;
+          el("returnHome").hidden = true;
+          awaitingApproval = false;
+          ready = true;
+        }
+        if (confirmed && pending) {
+          clearTimeout(retryTimer);
+          retryTimer = undefined;
           if (!p.error) {
             if (pending.kind === "transfer") resetTransfer();
             else selectAmount(0);
@@ -1283,42 +1465,74 @@ async function connect() {
           pending = undefined;
           sessionStorage.removeItem(pendingKey);
         }
-        if (changed || p.ack)
+        if (changed || confirmed)
           say(
             p.error ||
-              table.history[0] ||
-              (table.started
+              table!.history[0] ||
+              (table!.started
                 ? "Table started"
                 : "Connected · Waiting for the host to start"),
           );
-        if (changed || p.ack) render();
+        if (changed || confirmed) render();
+        if (!stale && retryTimer === undefined) retryPending();
       }
     }
   }
-  let retries = 0,
-    lastMoveSent = 0;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleSync() {
+    if (document.hidden || syncTimer !== undefined) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = undefined;
+      if (document.hidden) return;
+      if (hosting && table) {
+        for (const id of admitted) send(id, { type: "state", table });
+      } else if (!hosting) {
+        // A lost hello must not interrupt a ready guest's existing retry.
+        if (!ready) {
+          clearTimeout(retryTimer);
+          retryTimer = undefined;
+          retryDelay = 3000;
+        }
+        hello();
+      }
+    }, 150);
+  }
+  window.addEventListener("online", scheduleSync);
+  el("retry").onclick = () => {
+    // A disconnected WebRTC room has no channel for an application handshake.
+    if (!relay && !peers.size) return location.reload();
+    relay?.retry();
+    scheduleSync();
+  };
   const idleMs = 20000;
   setInterval(() => {
-    if (locked) return;
+    if (locked || leaving) return;
+    if (hosting && table && !document.hidden) {
+      let changed = false;
+      for (const [id, at] of requestTimes) {
+        if (Date.now() - at < 60000) continue;
+        requestTimes.delete(id);
+        requests.delete(id);
+        buyIns.delete(id);
+        changed = true;
+      }
+      for (const s of table.seats) {
+        if (s.id !== me && !absent.has(s.id) && Date.now() - (seenAt.get(s.id) ?? joinedAt) >= 60000) {
+          absent.set(s.id, "No signal");
+          changed = true;
+        }
+      }
+      if (changed) render();
+    }
     if (!hosting && !document.hidden) {
+      if (!ready) renderRecovery();
       const interval = ready ? idleMs : awaitingApproval ? 12000 : 4000;
       if (
         !nostr ||
         (Date.now() - lastHello >= 4000 &&
-          ((!ready && !awaitingApproval) || Date.now() - last >= interval))
+          ((!ready && !awaitingApproval) || Date.now() - last >= interval || Date.now() - lastHello >= 24000))
       )
         hello();
-      if (
-        nostr &&
-        ready &&
-        pending &&
-        retries < 3 &&
-        Date.now() - lastMoveSent >= 4000
-      ) {
-        retries++;
-        lastMoveSent = Date.now();
-        send(host, { type: "move", move: pending });
-      }
     }
     if (hosting && relayCount && timedOut) {
       timedOut = false;
@@ -1358,12 +1572,12 @@ async function connect() {
   }, 4000);
   document.addEventListener("visibilitychange", () => {
     log(document.hidden ? "Tab hidden" : "Tab visible");
+    if (!document.hidden) scheduleSync();
     if (!hosting && !locked) {
       ready = false;
       render();
       if (!document.hidden) {
         say("Refreshing table…");
-        hello();
       }
     }
   });

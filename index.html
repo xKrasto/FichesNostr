@@ -76,6 +76,10 @@
       <a id="returnHome" hidden href="./">Return home</a>
       <button hidden id="retry">Retry connection</button>
       <div id="session" hidden>
+        <div id="recovery" hidden>
+          <p id="connectionNote" role="status"></p>
+          <button id="lastSummary">Last known standings</button>
+        </div>
         <div id="requests"></div>
         <section id="invite" hidden>
           <h2>Invite friends</h2>
@@ -93,6 +97,10 @@
           <div id="seats"></div>
           </div>
           <div id="lobbySettings" hidden></div>
+          <label id="latePolicy" hidden>Late joining
+            <select id="lateJoin"><option value="approval">Host approval</option><option value="locked">Locked</option></select>
+          </label>
+          <button id="leaveTable" hidden>Leave table</button>
           <button id="lobbyOrder" hidden>Reorder players</button>
           <button id="start" hidden>Start game</button>
           <fieldset id="play" hidden>
@@ -120,6 +128,7 @@
           <dialog id="sheet" aria-labelledby="sheetTitle">
             <div class="sheetHead"><h2 id="sheetTitle"></h2><button id="closeSheet" aria-label="Close">×</button></div>
             <div id="settingsPane">
+              <details id="inviteDuringPlay" hidden><summary>Invite players</summary></details>
               <button id="openSummary">Session summary</button>
               <button id="undo" hidden>Undo last move</button>
               <label id="awakeLabel"><input id="awake" type="checkbox" /> Keep screen awake</label>
@@ -158,6 +167,7 @@
           <div id="history"></div>
             </div>
             <div id="summaryPane">
+              <p id="staleNote" hidden></p>
               <p id="totals"></p>
               <table id="resultsTable">
                 <thead><tr><th>Player</th><th>In</th><th>Stack</th><th>Net</th></tr></thead>
@@ -176,6 +186,7 @@
             </div>
             </div>
             <div id="playerPane">
+              <button id="seatAccess" hidden>Kick player</button>
               <p id="seatInfo"></p>
               <button id="seatPlay">Play as this player</button>
               <button id="seatSend">Send chips</button>

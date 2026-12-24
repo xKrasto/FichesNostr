@@ -50,14 +50,22 @@ Open **Send chips**, choose another seat and enter a whole number of chips. Revi
 
 ## A first game
 
-1. Alice creates a table with 100 chips per person. Bob scans her QR code or opens the invite. Alice approves him and starts the game, locking the roster.
+1. Alice creates a table with 100 chips per person. Bob scans her QR code or opens the invite. Alice approves him and starts the game.
 2. Alice puts 10 into the pot and Bob adds 20. Both screens show Alice 90, Bob 80 and pot 30.
 3. Alice awards the pot to Bob. Both screens show 90 and 110, with the award in the history. Friends decide the winner themselves.
 
 After play starts, the host can open **Adjust balance or rebuy** to add or remove chips from a stack. Rebuys default to the starting stack and can be customized. Each change updates the table total and recent moves while leaving the pot intact. Solo mode has the same controls.
 
-The host manages the table. Cards, late joins and host migration are outside the app.
+The host manages the table. Cards and host migration are outside the app.
 
 - [Networking decision](docs/networking.md) explains what can run on a static site.
 - [First prototype and test plan](docs/prototype.md) defines the smallest useful experiment and the rules for keeping balances consistent.
 - [Existing projects](docs/existing-projects.md) compares chip apps and links to offline QR pairing research.
+
+## Joining after play starts
+
+The host can set **Late joining** in the lobby or table settings. **Host approval** is the default. Share the existing link or use **Invite players** in settings. Review the requested name and identity suffix, choose a starting stack and approve or decline. The stack defaults to the original buy-in and counts as new funding. The pot, existing balances and current turn stay unchanged. New players join at the end of the order. Poker requests wait for approval until the hand is settled. Adding a player clears undo for the preceding move.
+
+**Locked** stops new requests while existing players can reconnect. Anyone who saw the locked message can reopen the invite after the host enables approval.
+
+To kick a player during play, select their seat and choose **Kick player**. The host can take over their turn or select **Allow rejoin** so they can reopen the invite. Their chips and bets remain at the table. They sit out future poker hands until restored. The block applies to their saved browser identity. Review new requests even if the name looks familiar.

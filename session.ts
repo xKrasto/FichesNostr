@@ -69,7 +69,7 @@ export function setupWakeLock() {
 
 export function animateTable(before: Table, after: Table) {
   if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      after.revision !== before.revision + 1) return;
+      after.seats.length !== before.seats.length || after.revision !== before.revision + 1) return;
   const rows = [...document.querySelectorAll<HTMLElement>("#seats .row")];
   const pot = el("pot");
   const changes = after.seats.map((s, i) => s.balance - before.seats[i].balance);

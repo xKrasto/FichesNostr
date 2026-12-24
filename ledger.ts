@@ -29,7 +29,9 @@ export function create(
       host,
       stack,
       total: stack,
-      funding: [stack],
+      funding: [stack] as (number | null)[],
+      blocked: [] as string[],
+      lateLocked: false,
       canUndo: false,
       revision: 0,
       started: false,
@@ -47,7 +49,7 @@ export type Table = ReturnType<typeof create>["table"];
 export type Ledger = ReturnType<typeof create> & { previous?: Table };
 
 export function approve(t: Table, id: string, name: string) {
-  if (t.started || t.seats.some((s) => s.id === id))
+  if (t.started || t.blocked?.includes(id) || t.seats.some((s) => s.id === id))
     throw Error("Seat unavailable.");
   if (!Number.isSafeInteger(t.stack * (t.seats.length + 1)))
     throw Error("Total too large.");
@@ -56,6 +58,45 @@ export function approve(t: Table, id: string, name: string) {
   t.total = t.stack * t.seats.length;
   t.revision++;
 }
+export function admitLate(ledger: Ledger, id: string, name: string, stack: number) {
+  const t = ledger.table;
+  if (!t.started || t.lateLocked || t.blocked?.includes(id) || t.seats.some(s => s.id === id))
+    throw Error("Seat unavailable.");
+  if (t.poker?.hand) throw Error("Wait until this hand is settled.");
+  const total = t.total ?? t.stack * t.seats.length;
+  if (!Number.isSafeInteger(stack) || stack < 1 || !Number.isSafeInteger(total + stack))
+    throw Error("Choose a positive whole stack within the table limit.");
+  (t.contributed ??= t.seats.map(() => 0)).push(0);
+  (t.funding ??= t.seats.map(() => null)).push(stack);
+  t.seats.push({ id, name, balance: stack, afk: false });
+  t.total = total + stack;
+  t.history = [name + " #" + t.seats.length + " joined with " + stack, ...t.history.slice(0, 19)];
+  // A pre-admission undo snapshot would remove the new seat and its funding.
+  delete ledger.previous;
+  t.canUndo = false;
+  t.revision++;
+}
+
+// Only the host calls this inside the same transaction used for moves.
+export function setSeatAccess(t: Table, id: string, allow: boolean, revision: number) {
+  const i = t.seats.findIndex(s => s.id === id);
+  if (revision !== t.revision || i < 0 || id === t.host)
+    throw Error("Seat changed. Check the table.");
+  if (allow) {
+    t.blocked = (t.blocked ?? []).filter(key => key !== id);
+  } else {
+    if (t.blocked?.includes(id)) return;
+    (t.blocked ??= []).push(id);
+    if (!t.started) {
+      t.seats.splice(i, 1);
+      t.contributed = t.seats.map(() => 0);
+      t.funding = t.seats.map(() => t.stack);
+      t.total = t.seats.length * t.stack;
+    }
+  }
+  t.revision++;
+}
+
 export function start(t: Table, solo = false, mode = "free", stack = t.stack) {
   if (t.started || (!solo && t.seats.length < 2)) throw Error("Approve a friend first.");
   if (!Number.isSafeInteger(stack) || stack < 1 || !Number.isSafeInteger(stack * t.seats.length))
@@ -143,6 +184,7 @@ export function move(ledger: Ledger, actor: string, m: Move) {
   const key = JSON.stringify([actor, m.id]);
   const prior = receipts.get(key);
   if (prior !== undefined) return prior;
+  if (t.blocked?.includes(actor)) throw Error("Seat access revoked.");
   if (m.revision !== t.revision)
     throw Error("Table changed. Check balances and try again.");
   if (m.kind === "undo") {
@@ -150,7 +192,7 @@ export function move(ledger: Ledger, actor: string, m: Move) {
       throw Error("No move available to undo.");
     const revision = t.revision + 1;
     const undone = t.history[0];
-    Object.assign(t, ledger.previous, { revision, canUndo: false });
+    Object.assign(t, ledger.previous, { revision, canUndo: false, blocked: t.blocked ?? [], lateLocked: !!t.lateLocked });
     t.history = ["Undid: " + undone, ...t.history.slice(0, 19)];
     delete ledger.previous;
     // Keep all receipts so retries cannot replay the reversed move.
@@ -238,8 +280,9 @@ export function move(ledger: Ledger, actor: string, m: Move) {
     if (!Number.isSafeInteger(total + delta))
       throw Error("Total too large.");
     const index = t.seats.indexOf(target);
-    if (t.funding) {
-      const funded = t.funding[index] + delta;
+    const priorFunding = t.funding?.[index];
+    if (priorFunding != null) {
+      const funded = priorFunding + delta;
       if (!Number.isSafeInteger(funded)) throw Error("Adjustment too large.");
       t.funding[index] = funded;
     }

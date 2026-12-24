@@ -63,7 +63,7 @@ function showdown(t: Table, h: Hand) {
 }
 
 export function beginHand(t: Table, poker: NonNullable<Table["poker"]>, small: number, big: number) {
-  const live = t.seats.flatMap((s, i) => s.balance ? [i] : []);
+  const live = t.seats.flatMap((s, i) => s.balance && !t.blocked?.includes(s.id) ? [i] : []);
   if (live.length < 2) throw Error("At least two players need chips.");
   if (!Number.isSafeInteger(small) || !Number.isSafeInteger(big) ||
       small < 0 || big < small || (!!big !== !!small))

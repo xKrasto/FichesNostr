@@ -744,3 +744,19 @@ input,select {background:var(--control);color:var(--ink)}
     repeating-conic-gradient(#ffc459 0deg 30deg,#fff6db 30deg 45deg);
   border-radius:50%;box-shadow:0 3px #ab5823,0 6px 6px #0006;
 }
+
+#recovery:not([hidden]) {
+  display:flex; flex-wrap:wrap; gap:6px; padding:8px;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px;
+}
+#connectionNote {width:100%;margin:0;font-size:13px;color:var(--ink)}
+#recovery button {flex:1 1 auto;width:auto;font-size:13px;min-height:38px;padding:7px}
+#seats .row button,#leaveTable,#seatAccess {background:var(--soft);color:var(--ink)}
+#seats .row button {width:auto;flex:none;padding:6px 9px;min-height:38px;font-size:13px}
+#staleNote {color:var(--ink);border-left:3px solid var(--accent);padding-left:10px}
+
+#requests input {width:5.5em;margin:0;padding:6px;flex:none}
+#requests>div {align-items:center;margin-bottom:6px}
+#requests button {overflow-wrap:anywhere}
+.playing #requests {max-height:25svh;overflow:auto;flex:none}
+#inviteDuringPlay {margin:10px 0}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create, approve, start, move, reorderSeats } from "./ledger.ts";
+import { create, admitLate, setSeatAccess, approve, start, move, reorderSeats } from "./ledger.ts";
 
 function game() {
   const l = create("room", "a", "Alice", 100);
@@ -189,4 +189,81 @@ test("poker contributions mirror hand commitments through refunds and pots", () 
   assert.equal(t.pot, 0);
   assert.deepEqual(t.contributed, [0, 0, 0]);
   assert.deepEqual(t.seats.map((s) => s.balance), [140, 90, 0]);
+});
+
+test("lobby removal blocks a returning identity and keeps seat arrays aligned", () => {
+  const { table: t } = game();
+  const lobby = create("room", "a", "Alice", 100).table;
+  approve(lobby, "b", "Bob");
+  approve(lobby, "c", "Carol");
+  setSeatAccess(lobby, "b", false, 2);
+  assert.deepEqual(lobby.seats.map(s => s.id), ["a", "c"]);
+  assert.deepEqual(lobby.contributed, [0, 0]);
+  assert.deepEqual(lobby.funding, [100, 100]);
+  assert.equal(lobby.total, 200);
+  assert.throws(() => approve(lobby, "b", "Bob"));
+  assert.throws(() => setSeatAccess(t, "a", false, t.revision));
+});
+
+test("revocation survives undo and reload without changing committed chips", () => {
+  const l = game();
+  move(l, "b", put);
+  const t = l.table;
+  assert.throws(() => setSeatAccess(t, "b", false, 2));
+  setSeatAccess(t, "b", false, 3);
+  assert.equal(t.pot, 10);
+  assert.equal(t.seats[1].balance, 90);
+  assert.equal(move(l, "b", put), 3);
+  move(l, "a", { ...put, id: "undo", kind: "undo", revision: 4 });
+  const restored = structuredClone(l);
+  assert.equal(restored.table.pot, 0);
+  assert.throws(() => move(restored, "b", { ...put, id: "next", revision: 5 }), /revoked/);
+  setSeatAccess(restored.table, "b", true, 5);
+  move(restored, "b", { ...put, id: "next", revision: 6 });
+  assert.equal(restored.table.pot, 10);
+});
+
+test("late admission adds funding without changing a live turn, bets or old balances", () => {
+  const l = game(), t = l.table;
+  move(l, "a", { ...put, kind: "ordered" });
+  move(l, "a", { ...put, id: "bet", revision: 3 });
+  const before = structuredClone(t);
+  for (const amount of [0, -1, 0.1, NaN, Number.MAX_SAFE_INTEGER])
+    assert.throws(() => admitLate(l, "c", "Carol", amount));
+  assert.deepEqual(t, before);
+  admitLate(l, "c", "Carol", 75);
+  assert.deepEqual(t.seats.slice(0, 2), before.seats);
+  assert.equal(t.turn, 1);
+  assert.equal(t.pot, 10);
+  assert.equal(t.total, 275);
+  assert.deepEqual(t.funding, [100, 100, 75]);
+  assert.deepEqual(t.contributed, [10, 0, 0]);
+  assert.throws(() => admitLate(l, "c", "Carol", 75));
+  assert.throws(() => move(l, "a", { ...put, id: "undo", kind: "undo", revision: t.revision }));
+  move(l, "b", { ...put, kind: "pass", revision: t.revision });
+  assert.equal(t.turn, 2);
+});
+
+test("late admission respects lock, kicked identities and active poker hands", () => {
+  const l = game(), t = l.table;
+  t.lateLocked = true;
+  assert.throws(() => admitLate(l, "c", "Carol", 100));
+  t.lateLocked = false;
+  setSeatAccess(t, "b", false, t.revision);
+  assert.throws(() => admitLate(l, "b", "Bob", 100));
+  admitLate(l, "d", "Dana", 100);
+  move(l, "a", { ...put, kind: "poker", revision: t.revision });
+  move(l, "a", { ...put, id: "deal", kind: "deal", small: 0, big: 0, revision: t.revision });
+  assert.deepEqual(t.poker.hand.live, [0, 2]);
+  assert.throws(() => admitLate(l, "c", "Carol", 100), /settled/);
+  move(l, "a", { ...put, id: "undo", kind: "undo", revision: t.revision });
+  admitLate(l, "c", "Carol", 100);
+  assert.equal(t.seats.length, 4);
+});
+
+test("late buy-in preserves unknown legacy funding", () => {
+  const l = game();
+  delete l.table.funding;
+  admitLate(l, "c", "Carol", 75);
+  assert.deepEqual(l.table.funding, [null, null, 75]);
 });
