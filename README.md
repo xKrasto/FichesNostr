@@ -54,7 +54,7 @@ Choose **Award** and tap the eligible seats on the table. Tap again to deselect.
 
 ## Direct transfers
 
-Open **Send chips**, choose another seat and enter a whole number of chips. Review both stacks before sending. In solo mode, **Playing as** selects the sender. Transfers appear in recent moves and leave the pot unchanged.
+Open **Send chips**, choose another seat and tap fiches to build the amount. Review both stacks before sending. In solo mode, **Playing as** selects the sender. Transfers appear in recent moves and leave the pot unchanged.
 
 ## A first game
 

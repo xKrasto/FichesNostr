@@ -30,7 +30,7 @@ main {
 header,
 .row,
 .actions,
-#chips {
+:is(#chips,#sendFiches) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -93,7 +93,7 @@ section:not(#board) {
   text-wrap: balance;
 }
 i,
-#chips button {
+:is(#chips,#sendFiches) button {
   --c: var(--accent);
   --ink: #332d4b;
   display: grid;
@@ -346,12 +346,12 @@ fieldset {
   font-size: 14px;
   min-height: 44px;
 }
-#chips {
+:is(#chips,#sendFiches) {
   gap: 6px;
   justify-content: space-between;
   margin: 4px 0 20px;
 }
-#chips button {
+:is(#chips,#sendFiches) button {
   width: min(18%, 60px);
   min-height: 0;
   padding: 0;
@@ -359,23 +359,23 @@ fieldset {
   font-weight: 740;
   letter-spacing: -0.4px;
 }
-#chips button:first-child {
+:is(#chips,#sendFiches) button:first-child {
   --c: #e4e6ed;
   --ink: #474b54;
 }
-#chips button:nth-child(2) {
+:is(#chips,#sendFiches) button:nth-child(2) {
   --c: #ffa79e;
   --ink: #642d32;
 }
-#chips button:nth-child(3) {
+:is(#chips,#sendFiches) button:nth-child(3) {
   --c: #94d9bf;
   --ink: #16463c;
 }
-#chips button:nth-child(4) {
+:is(#chips,#sendFiches) button:nth-child(4) {
   --c: #96caff;
   --ink: #23426a;
 }
-#chips button:last-child {
+:is(#chips,#sendFiches) button:last-child {
   font-size: 12px;
 }
 .submit,
@@ -531,10 +531,10 @@ footer {
 }
 header {height:60px; gap:7px; font-size:clamp(16px,4.6vw,21px)}
 header small {text-align:right; line-height:1.2}
-#theme {width:auto; margin:0; font-size:12px; min-height:36px; padding:5px 6px; border-radius:20px}
+#language, #theme {width:auto; margin:0; font-size:12px; min-height:36px; padding:5px 6px; border-radius:20px}
 label, #paste summary, #history, #setup + #status:not(:empty) {color:var(--ink)}
 input,select {background:var(--control);color:var(--ink)}
-#awardBox button,details button,#pass,#takeover,#resend,#clear,#all,#chips button,#fold {
+#awardBox button,details button,#pass,#takeover,#resend,#clear,#all,:is(#chips,#sendFiches) button,#fold {
   background:var(--soft);color:var(--ink)
 }
 #fold {color:#ffa89d}
@@ -618,12 +618,12 @@ input,select {background:var(--control);color:var(--ink)}
 #handInfo {margin:0 0 10px;font-size:13px;max-height:12dvh;overflow:auto}
 #betBox .submit,.tools,.sheetHead,#sizes {display:flex;align-items:center;gap:8px}
 #play button {padding:8px 4px;flex:1;font-size:15px;min-height:52px;margin:0}
-#play .actions button {flex:none;width:auto;min-height:36px;padding:4px 8px;font-size:14px}
-#play #chips {
+:is(#play,#transfer) .actions button {flex:none;width:auto;min-height:36px;padding:4px 8px;font-size:14px}
+:is(#play,#sheet) :is(#chips,#sendFiches) {
   margin: 4px 0 12px;
   justify-content: space-evenly;
 }
-#play #chips button {
+:is(#play,#sheet) :is(#chips,#sendFiches) button {
   min-height: 44px;
   flex: 0 1 58px;
   min-width: 44px;
@@ -631,7 +631,7 @@ input,select {background:var(--control);color:var(--ink)}
   padding: 0;
   touch-action: manipulation;
 }
-[data-theme="playful"] #play #chips button {
+[data-theme="playful"] :is(#play,#sheet) :is(#chips,#sendFiches) button {
   --ink: #30223a;
   background:
     radial-gradient(circle closest-side, var(--c) 67%, var(--ink) 69% 73%, transparent 75%),
@@ -643,14 +643,14 @@ input,select {background:var(--control);color:var(--ink)}
   font-weight: 900;
   rotate: -5deg;
 }
-[data-theme="playful"] #play #chips button:nth-child(even) {rotate: 5deg}
-[data-theme="playful"] #play #chips button:first-child {--c: #cabaff}
-[data-theme="playful"] #play #chips button:last-child {--c: #ffcf4f; rotate: 0deg; font-size: clamp(13px, 4vw, 16px)}
-[data-theme="playful"] #play #chips button:enabled:active {
+[data-theme="playful"] :is(#play,#sheet) :is(#chips,#sendFiches) button:nth-child(even) {rotate: 5deg}
+[data-theme="playful"] :is(#play,#sheet) :is(#chips,#sendFiches) button:first-child {--c: #cabaff}
+[data-theme="playful"] :is(#play,#sheet) :is(#chips,#sendFiches) button:last-child {--c: #ffcf4f; rotate: 0deg; font-size: clamp(13px, 4vw, 16px)}
+[data-theme="playful"] :is(#play,#sheet) :is(#chips,#sendFiches) button:enabled:active {
   transform: translateY(3px);
   box-shadow: inset 0 -2px #30223a22, 0 1px var(--ink);
 }
-[data-theme="modern"] #play #chips button {
+[data-theme="modern"] :is(#play,#sheet) :is(#chips,#sendFiches) button {
   --rim: color-mix(in srgb, var(--c), #071a15 36%);
   border: 0;
   background:
@@ -662,12 +662,12 @@ input,select {background:var(--control);color:var(--ink)}
   font-variant-numeric: tabular-nums;
   box-shadow: inset 0 1px 1px #fff8, 0 3px var(--rim), 0 5px 6px #0005;
 }
-[data-theme="modern"] #play #chips button:last-child {
+[data-theme="modern"] :is(#play,#sheet) :is(#chips,#sendFiches) button:last-child {
   --c: #ffd584;
   --ink: #50320c;
   font-size: 14px;
 }
-[data-theme="modern"] #play #chips button:enabled:active {
+[data-theme="modern"] :is(#play,#sheet) :is(#chips,#sendFiches) button:enabled:active {
   transform: translateY(2px);
   box-shadow: 0 1px var(--rim);
 }
@@ -839,3 +839,11 @@ input,select {background:var(--control);color:var(--ink)}
 #lateJoin input:checked {border-width:5px}
 #lateJoin label:has(:checked) {background:var(--accent);color:#12382d;font-weight:700}
 #lateJoin label:has(:focus-visible) {outline:2px solid var(--gold)}
+
+#transfer .actions {display:flex;align-items:center;gap:6px;margin-bottom:10px}
+#transfer .actions label {margin:0 auto 0 0}
+#transfer .actions button {background:var(--soft);color:var(--ink)}
+#sendAmount {display:block;text-align:center;font-size:28px;font-weight:750;font-variant-numeric:tabular-nums}
+#sendPreview {text-align:center;min-height:1.5em;margin:4px 0 14px}
+
+@media (max-width: 460px) { header:has(#language) #context { display:none } header #language { margin-left:auto } }

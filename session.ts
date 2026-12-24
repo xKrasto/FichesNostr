@@ -1,10 +1,11 @@
+import { tr, bindText } from "./i18n";
 import type { Table } from "./ledger";
 
 const el = (id: string) => document.getElementById(id)!;
 
 export function updateSummary(t: Table) {
   const total = t.total ?? t.stack * t.seats.length;
-  el("totals").textContent = t.seats.length + " players · " + total + " chips · " + t.pot + " in pot";
+  el("totals").textContent = t.seats.length + tr(" players · ") + total + tr(" chips · ") + t.pot + tr(" in pot");
   el("resultsRows").replaceChildren(...t.seats.map((seat, i) => {
     const row = document.createElement("tr");
     const funded = t.funding?.[i];
@@ -18,9 +19,9 @@ export function updateSummary(t: Table) {
     return row;
   }));
   el("sessionNote").textContent = t.funding
-    ? "In includes starting chips, rebuys and adjustments. Net is the current stack minus chips in." +
-      (t.pot ? " Chips in the pot are still unassigned." : "")
-    : "This older game has no funding records. Only current stacks are available.";
+    ? tr("In includes starting chips, rebuys and adjustments. Net is the current stack minus chips in.") +
+      (t.pot ? tr(" Chips in the pot are still unassigned.") : "")
+    : tr("This older game has no funding records. Only current stacks are available.");
 }
 
 export function setupWakeLock() {
@@ -28,7 +29,7 @@ export function setupWakeLock() {
   const status = el("awakeStatus");
   if (!navigator.wakeLock) {
     toggle.disabled = true;
-    status.textContent = "Screen wake lock is unavailable in this browser.";
+    bindText(status, "Screen wake lock is unavailable in this browser.");
     return;
   }
   let lock: WakeLockSentinel | undefined;
@@ -37,7 +38,7 @@ export function setupWakeLock() {
     if (!toggle.checked || document.hidden) {
       const old = lock;
       lock = undefined;
-      status.textContent = "";
+      bindText(status, "");
       await old?.release();
       return;
     }
@@ -47,18 +48,18 @@ export function setupWakeLock() {
       const next = await navigator.wakeLock.request("screen");
       if (!toggle.checked || document.hidden) return await next.release();
       lock = next;
-      status.textContent = "Active while this tab is visible.";
+      bindText(status, "Active while this tab is visible.");
       next.addEventListener("release", () => {
         if (lock !== next) return;
         lock = undefined;
         if (!document.hidden && toggle.checked) {
           toggle.checked = false;
-          status.textContent = "Screen lock released by your device. Turn on to retry.";
+          bindText(status, "Screen lock released by your device. Turn on to retry.");
         }
       });
     } catch {
       toggle.checked = false;
-      status.textContent = "Could not keep the screen awake. Check device power settings.";
+      bindText(status, "Could not keep the screen awake. Check device power settings.");
     } finally {
       requesting = false;
     }

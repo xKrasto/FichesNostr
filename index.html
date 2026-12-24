@@ -12,6 +12,7 @@
       <header>
         <i aria-hidden="true"></i> FichesNostr
         <small id="context">Virtual chips</small>
+        <select id="language" aria-label="Language"><option value="en" lang="en">EN</option><option value="it" lang="it">IT</option></select>
         <select id="theme" aria-label="Table theme">
           <option value="modern">Modern</option>
           <option value="playful">Playful</option>
@@ -218,7 +219,12 @@
             <details id="transfer" hidden>
               <summary>Send chips</summary>
               <label>To<select id="recipient"></select></label>
-              <label>Chips<input id="sendAmount" type="number" inputmode="numeric" min="1" placeholder="0" /></label>
+              <div class="actions">
+                <label for="sendAmount">Chips to send</label>
+                <button id="sendClear">Clear</button><button id="sendAll">All in</button>
+              </div>
+              <div id="sendFiches" aria-label="Select chips to send"></div>
+              <output id="sendAmount">0</output>
               <p id="sendPreview" aria-live="polite"></p>
               <button id="sendChips" disabled>Send chips</button>
             </details>

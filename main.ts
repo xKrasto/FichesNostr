@@ -1,3 +1,4 @@
+import { tr, bindText, localizePage, historyText, potName } from "./i18n";
 import { limit } from "./poker";
 import { animateTable, setupWakeLock, updateSummary } from "./session";
 import { relayTable } from "./nostr";
@@ -26,9 +27,10 @@ import {
   type Move,
 } from "./ledger";
 
+
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
-const say = (message: string) => (el("status").textContent = message);
+const say = (message: string) => bindText(el("status"), message, historyText);
 const uuid = () => crypto.randomUUID();
 const picker = el("modePicker") as HTMLDialogElement;
 const modes = [...picker.querySelectorAll<HTMLButtonElement>("button[value]")];
@@ -97,6 +99,13 @@ el("open").onclick = () => {
 };
 window.onhashchange = () => location.reload();
 const localRoom = /^solo-([a-f0-9-]{36})$/.exec(inviteToken())?.[1];
+let refreshSession: (() => void) | undefined;
+localizePage(() => {
+  const mode = el("initialMode") as HTMLButtonElement;
+  setMode(mode, mode.value);
+  refreshSession?.();
+});
+
 let localSetup = false;
 function setup(path: "create" | "local" | "paste" | "join") {
   localSetup = path === "local";
@@ -107,14 +116,14 @@ function setup(path: "create" | "local" | "paste" | "join") {
   el("advanced").hidden = path !== "create";
   el("paste").hidden = path !== "paste";
   el("nameLabel").hidden = el("enter").hidden = path === "paste";
-  el("title").textContent = localSetup ? "Play locally" : path === "create" ? "Create table" : "Join table";
-  el("intro").textContent = {
+  bindText(el("title"), localSetup ? "Play locally" : path === "create" ? "Create table" : "Join table");
+  bindText(el("intro"), {
     create: "Choose your name. Set up the game in the lobby.",
     local: "Separate player names with commas. No connection needed.",
     paste: "Paste the host’s link or scan their QR with your camera.",
     join: "Enter your name to request a seat.",
-  }[path];
-  el("enter").textContent = localSetup ? "Start game" : path === "create" ? "Open lobby" : "Request seat";
+  }[path]);
+  bindText(el("enter"), localSetup ? "Start game" : path === "create" ? "Open lobby" : "Request seat");
 }
 el("createTable").onclick = () => setup("create");
 el("localTable").onclick = () => setup("local");
@@ -148,7 +157,7 @@ window.addEventListener("pagehide", () => releaseSession?.());
 window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 const savedTable = (sessionStorage.getItem("table") || "").replace(/^#/, "");
 if (localRoom || (inviteToken() && savedTable === inviteToken())) {
-  input("name").value = localRoom ? "Player 1" : sessionStorage.getItem("name") || "";
+  input("name").value = localRoom ? tr("Player 1") : sessionStorage.getItem("name") || "";
   el("enter").click();
 }
 
@@ -168,7 +177,7 @@ async function connect() {
   const token = inviteToken();
   const fresh = !token;
   const solo = !!localRoom || (fresh && localSetup);
-  const name = input("name").value.trim() || (solo ? "Player 1" : "");
+  const name = input("name").value.trim() || (solo ? tr("Player 1") : "");
   if (!name) throw Error("Enter your name.");
   input("enter").disabled = true;
   const [room, secret, invited] = solo ? [localRoom || uuid(), "", ""] : fresh
@@ -233,7 +242,7 @@ async function connect() {
       } catch {
         localStorage.removeItem(pendingKey);
         const warning = el("storageWarning");
-        warning.textContent = "Could not recover your last move. Check the history with the host before playing again.";
+        bindText(warning, "Could not recover your last move. Check the history with the host before playing again.");
         warning.hidden = false;
       }
       if (pending && !localStorage.getItem(pendingKey)) localStorage.setItem(pendingKey, raw);
@@ -275,7 +284,7 @@ async function connect() {
       el("share").hidden = false;
       el("share").onclick = async () => {
         try {
-          await navigator.share({ title: "Join my FichesNostr table", url: location.href });
+          await navigator.share({ title: tr("Join my FichesNostr table"), url: location.href });
         } catch (e) {
           if ((e as Error).name !== "AbortError") say("Use Copy link to share this table.");
         }
@@ -287,7 +296,7 @@ async function connect() {
     el("copy").onclick = async () => {
       try {
         await navigator.clipboard.writeText(location.href);
-        el("copy").textContent = "Link copied";
+        bindText(el("copy"), "Link copied");
       } catch {
         input("fallback").value = location.href;
         el("fallback").hidden = false;
@@ -389,10 +398,10 @@ async function connect() {
   el("copyLog").onclick = async () => {
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
-      el("copyLog").textContent = "Copied";
-      setTimeout(() => (el("copyLog").textContent = "Copy log"), 2000);
+      bindText(el("copyLog"), "Copied");
+      setTimeout(() => bindText(el("copyLog"), "Copy log"), 2000);
     } catch {
-      el("copyLog").textContent = "Select the log to copy manually";
+      bindText(el("copyLog"), "Select the log to copy manually");
     }
   };
   let relayCount = 0,
@@ -450,7 +459,7 @@ async function connect() {
     el("health").textContent =
       relayCount +
       " relays open · " +
-      (nostr ? "Nostr" : peers.size + " direct");
+      (nostr ? "Nostr" : peers.size + tr(" direct"));
     if (nostr && !hosting && !relayCount && ready) {
       ready = false;
       say("Relays disconnected. Reconnecting?");
@@ -524,11 +533,14 @@ async function connect() {
   if (cached) say("Showing saved standings while reconnecting.");
   el("setup").hidden = true;
   el("session").hidden = false;
-  el("context").textContent =
-    (hosting ? "Host" : "Guest") + " · " + (nostr ? "Nostr" : "WebRTC");
+  function renderContext() {
+    el("context").textContent = solo ? tr("Solo · This device") :
+      (hosting ? tr("Host") : tr("Guest")) + " · " + (nostr ? "Nostr" : "WebRTC");
+  }
+  renderContext();
   const amount = input("amount");
   const chips = Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-chip]"),
+    el("chips").querySelectorAll<HTMLButtonElement>("[data-chip]"),
   );
   const actor = el("actor") as HTMLSelectElement;
   let takeover: string | undefined;
@@ -546,8 +558,8 @@ async function connect() {
     if (valid) range.value = wager.value;
     const cost = n - h.paid[table.turn];
     el("betPreview").textContent = valid
-      ? "Add " + cost + " chips · " + (balance() - cost) + " left"
-      : "Enter a whole number between " + wager.min + " and " + wager.max;
+      ? tr("Add ") + cost + tr(" chips · ") + (balance() - cost) + tr(" left")
+      : tr("Enter a whole number between ") + wager.min + tr(" and ") + wager.max;
   }
   wager.oninput = previewBet;
   range.oninput = () => { wager.value = range.value; previewBet(); };
@@ -567,7 +579,7 @@ async function connect() {
   function showPane(key: string, title: string) {
     for (const pane of sheet.querySelectorAll<HTMLElement>(":scope > [id$=Pane]"))
       pane.hidden = pane.id !== key.toLowerCase() + "Pane";
-    el("sheetTitle").textContent = title;
+    bindText(el("sheetTitle"), title, key === "Player" ? value => value : tr);
     if (key === "Order" && table) renderOrder(table);
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
@@ -611,8 +623,8 @@ async function connect() {
   }
   el("leaveTable").onclick = () => {
     if (leaving || !confirm(pending
-      ? "Leave and stop retrying your move? It may already have counted. Check with the host before repeating it."
-      : "Leave this table? Your chips stay at the table.")) return;
+      ? tr("Leave and stop retrying your move? It may already have counted. Check with the host before repeating it.")
+      : tr("Leave this table? Your chips stay at the table."))) return;
     // Only an explicit departure abandons retries. A closed tab keeps its outbox.
     if (pending) {
       localStorage.removeItem(pendingKey);
@@ -660,15 +672,15 @@ async function connect() {
   };
   function changeAccess(t: Table, id: string, name: string) {
     const allow = !!t.blocked?.includes(id);
-    const question = allow ? "Allow " + name + " to rejoin?" : t.started
-      ? "Kick " + name + " from this table? Their seat, bets and stack stay in play."
-      : "Remove " + name + " from this lobby and block this identity?";
+    const question = allow ? tr("Allow ") + name + tr(" to rejoin?") : t.started
+      ? tr("Kick ") + name + tr(" from this table? Their seat, bets and stack stay in play.")
+      : tr("Remove ") + name + tr(" from this lobby and block this identity?");
     if (!confirm(question)) return;
     sheet.close();
     void commit(l => setSeatAccess(l.table, id, allow, t.revision)).then(saved => {
       if (!saved) return;
       if (allow) {
-        absent.set(id, "Awaiting rejoin");
+        absent.set(id, tr("Awaiting rejoin"));
         send(id, { type: "restored", revision: t.revision + 1 });
       }
       say(allow ? "Access restored. The player can tap Rejoin table." :
@@ -679,21 +691,21 @@ async function connect() {
   function renderRecovery() {
     if (hosting || (!table && removedAt < 0)) return;
     const age = Math.max(0, Math.floor((Date.now() - last) / 1000));
-    const note = leaving ? "Leaving table..." :
-      removedAt >= 0 ? (!locked ? "Checking seat access..." :
-        restoredAt > removedAt ? "Access restored. Your seat is ready." :
-        "Access revoked by host. Rejoin once the host restores access.") :
-      ready ? "" : cached ? (age >= 90 ? "Host unreachable. " : "") +
-        "Saved " + new Date(snapshotTime).toLocaleString() + " - reconnecting..." :
-      (age >= 90 ? "Host unreachable" : "Waiting for host") +
-        " - last reply " + age + "s ago. Reconnecting...";
+    const note = leaving ? tr("Leaving table...") :
+      removedAt >= 0 ? (!locked ? tr("Checking seat access...") :
+        restoredAt > removedAt ? tr("Access restored. Your seat is ready.") :
+        tr("Access revoked by host. Rejoin once the host restores access.")) :
+      ready ? "" : cached ? (age >= 90 ? tr("Host unreachable. ") : "") +
+        tr("Saved ") + new Date(snapshotTime).toLocaleString() + tr(" - reconnecting...") :
+      (age >= 90 ? tr("Host unreachable") : tr("Waiting for host")) +
+        tr(" - last reply ") + age + tr("s ago. Reconnecting...");
     el("recovery").hidden = !note;
     el("connectionNote").textContent = note;
     el("rejoin").hidden = !!leaving || ready || (removedAt < 0 && !cached);
     el("lastSummary").hidden = !table?.started;
     el("staleNote").hidden = !note;
-    el("staleNote").textContent = note ? "Last known balances may be stale. This is not a final settlement." +
-      (pending ? " Your last move is unconfirmed." : "") : "";
+    el("staleNote").textContent = note ? tr("Last known balances may be stale. This is not a final settlement.") +
+      (pending ? tr(" Your last move is unconfirmed.") : "") : "";
     el("leaveTable").hidden = false;
     const parent = note ? el("recovery") : table?.started ? el("settingsPane") : el("board");
     if (el("leaveTable").parentElement !== parent) parent.append(el("leaveTable"));
@@ -713,7 +725,7 @@ async function connect() {
   }
   el("menu").onclick = () => showPane("Settings", panes.Settings);
   el("undo").onclick = el("historyUndo").onclick = () => {
-    if (hosting && table?.canUndo && confirm("Undo this move?\n" + table.history[0]))
+    if (hosting && table?.canUndo && confirm(tr("Undo this move?\n") + historyText(table.history[0] ?? "")))
       submit({ kind: "undo" });
   };
   el("closeSheet").onclick = () => sheet.close();
@@ -727,7 +739,7 @@ async function connect() {
       document.body.classList.add("playing");
       setupWakeLock();
       el("menu").hidden = false;
-      el("themeSlot").append(theme);
+      el("themeSlot").append(el("language"), theme);
     }
     if (sheetRevision !== t.revision && sheet.open && el("settingsPane").hidden && el("orderPane").hidden &&
         el("historyPane").hidden && el("summaryPane").hidden)
@@ -738,23 +750,23 @@ async function connect() {
     const self = t.seats.find(s => s.id === (solo ? actor.value : me));
     const away = !!self?.afk;
     el("afk").setAttribute("aria-pressed", String(away));
-    el("afk").textContent = away ? "🚽 Back" : "🚽 AFK";
-    el("afk").title = away ? "Tap when you are back" : "Mark yourself as away";
+    el("afk").textContent = away ? tr("🚽 Back") : "🚽 AFK";
+    el("afk").title = away ? tr("Tap when you are back") : tr("Mark yourself as away");
     el("openDeal").hidden = el("dealBox").hidden;
     const pot = t.poker?.hand?.pots?.[0];
     el("openAward").hidden = !hosting || !t.pot || (!!t.poker && (!t.poker.hand || t.turn != null));
-    el("openAward").textContent = pot ? "Award " + pot.name + " · " + pot.amount : "Award " + t.pot;
+    el("openAward").textContent = pot ? tr("Award ") + potName(pot.name) + " · " + pot.amount : tr("Award ") + t.pot;
     el("openRaise").textContent = el("raise").textContent;
     input("openRaise").disabled = input("raiseTo").disabled;
     if (el("turn").hidden) {
       el("turn").hidden = false;
-      el("turn").textContent = t.poker ? "Poker" : solo ? actor.selectedOptions[0]?.text || "Free play" : "Free play";
+      el("turn").textContent = t.poker ? "Poker" : solo ? actor.selectedOptions[0]?.text || tr("Free play") : tr("Free play");
     }
   }
   rules.onchange = () => {
     const kind = rules.value === "poker" ? "poker" : rules.value === "ordered" ? "ordered" : "free";
     setMode(rules, table?.poker ? "poker" : table?.turn == null ? "free" : "ordered");
-    if (table?.poker?.hand && !confirm("End this hand and keep the chips in the shared pot?")) return;
+    if (table?.poker?.hand && !confirm(tr("End this hand and keep the chips in the shared pot?"))) return;
     submit({ kind });
   };
   el("pass").onclick = () => submit({ kind: "pass" });
@@ -781,14 +793,14 @@ async function connect() {
     el("betBox").hidden = !h || t.turn == null;
     if (!p) return;
     if (!h) {
-      el("handInfo").textContent = hosting ? "Poker · Ready for a hand" : "Waiting for the host to start a hand";
+      el("handInfo").textContent = hosting ? tr("Poker · Ready for a hand") : tr("Waiting for the host to start a hand");
       return;
     }
     if (t.turn == null) {
       el("handInfo").textContent = h.pots?.length ? h.pots.map(pot =>
-        pot.name + " · " + pot.amount + " chips · " +
+        potName(pot.name) + " · " + pot.amount + tr(" chips · ") +
         pot.eligible.map(i => t.seats[i].name + " #" + (i + 1)).join(", ")
-      ).join("\n") : "Showdown · Host awards the pot";
+      ).join("\n") : tr("Showdown · Host awards the pot");
       return;
     }
     const stack = t.seats[t.turn].balance;
@@ -796,18 +808,18 @@ async function connect() {
     const max = limit(t, h);
     const min = Math.min(max, h.high + h.minimum);
     el("handInfo").textContent = ["Preflop","Flop","Turn","River"][h.street] +
-      " · Current bet " + h.high + " · To call " + due;
+      tr(" · Current bet ") + h.high + tr(" · To call ") + due;
     (el("betBox") as HTMLFieldSetElement).disabled = active() !== t.seats[t.turn].id;
     el("match").dataset.call = due ? "yes" : "";
-    el("match").textContent = due ? "Call " + due + (due === stack ? " · All-in" : "") : "Check";
+    el("match").textContent = due ? tr("Call ") + due + (due === stack ? " · All-in" : "") : "Check";
     const raise = input("raiseTo");
     raise.value = max > h.high ? String(min) : "";
     raise.min = String(min);
     raise.max = String(max);
     raise.placeholder = String(min);
-    el("raiseLabel").textContent = max <= h.high ? "No further raise" :
-      (h.high ? "Raise to " : "Bet ") + min + "–" + max + " total";
-    el("raise").textContent = h.high ? "Raise" : "Bet";
+    el("raiseLabel").textContent = max <= h.high ? tr("No further raise") :
+      (h.high ? tr("Raise to ") : tr("Bet ")) + min + "–" + max + tr(" total");
+    el("raise").textContent = h.high ? tr("Raise") : tr("Bet");
     input("raise").disabled = raise.disabled = max <= h.high;
   }
   let previousPlayer = "";
@@ -825,13 +837,13 @@ async function connect() {
     renderPoker(t);
     el("actorLabel").hidden = !solo || !!current || !!t.poker || t.seats.length < 2;
     el("takeover").hidden = !hosting || solo || !current || current.id === me;
-    el("takeover").textContent = takeover ? "Cancel takeover" : "Take over turn";
-    el("balance").previousElementSibling!.textContent = solo || takeover ? "Active stack" : "Your stack";
+    el("takeover").textContent = takeover ? tr("Cancel takeover") : tr("Take over turn");
+    el("balance").previousElementSibling!.textContent = solo || takeover ? tr("Active stack") : tr("Your stack");
     el("turn").hidden = el("pass").hidden = !current;
     if (current) {
       const who = current.name + " #" + (t.turn! + 1) + (current.afk ? " · 🚽 AFK" : "");
-      el("turn").textContent = takeover ? "Acting for " + who :
-        !solo && current.id === me ? "Your turn" + (current.afk ? " · 🚽 AFK" : "") : "Turn · " + who;
+      el("turn").textContent = takeover ? tr("Acting for ") + who :
+        !solo && current.id === me ? tr("Your turn") + (current.afk ? " · 🚽 AFK" : "") : tr("Turn · ") + who;
     }
     (el("turnActions") as HTMLFieldSetElement).disabled = !!current && current.id !== active();
   }
@@ -860,23 +872,38 @@ async function connect() {
   say(hosting ? "Waiting for a friend" : "Finding host via Nostr…");
   const transfer = el("transfer") as HTMLDetailsElement;
   const recipient = el("recipient") as HTMLSelectElement;
-  const sendAmount = input("sendAmount");
+  let sendAmount = 0;
+  const sendFiches = chips.map(chip => {
+    const button = chip.cloneNode(true) as HTMLButtonElement;
+    button.onclick = () => selectTransfer(sendAmount + Number(button.dataset.chip));
+    return button;
+  });
+  el("sendFiches").replaceChildren(...sendFiches);
+  function selectTransfer(n: number) {
+    sendAmount = n;
+    previewTransfer();
+  }
+  el("sendClear").onclick = () => selectTransfer(0);
+  el("sendAll").onclick = () => selectTransfer(balance());
   function previewTransfer() {
-    const n = sendAmount.valueAsNumber;
+    const n = sendAmount;
     const available = balance();
     const to = table?.seats.find(s => s.id === recipient.value);
-    sendAmount.max = String(available);
+    el("sendAmount").textContent = String(n);
+    input("sendClear").disabled = !n;
+    input("sendAll").disabled = !available;
+    for (const chip of sendFiches)
+      chip.disabled = n + Number(chip.dataset.chip) > available;
     const valid = Number.isSafeInteger(n) && n > 0 && n <= available;
     input("sendChips").disabled = !valid || !to || to.id === active();
-    el("sendPreview").textContent = !available ? "No chips available to send." : valid && to
-      ? "Sender " + available + " → " + (available - n) +
+    el("sendPreview").textContent = !available ? tr("No chips available to send.") : valid && to
+      ? tr("Sender ") + available + " → " + (available - n) +
         " · " + to.name + " " + to.balance + " → " + (to.balance + n)
-      : sendAmount.value ? "Enter a whole number from 1 to " + available + "." : "";
+      : n ? tr("Clear the selection to stay within your stack.") : tr("Tap chips to choose an amount.");
   }
   function resetTransfer() {
     transfer.open = false;
-    sendAmount.value = "";
-    previewTransfer();
+    selectTransfer(0);
   }
   function renderTransfer(t: Table) {
     transfer.hidden = !t.started || t.seats.length < 2;
@@ -895,9 +922,9 @@ async function connect() {
     }
     previewTransfer();
   }
-  recipient.onchange = sendAmount.oninput = previewTransfer;
+  recipient.onchange = previewTransfer;
   el("sendChips").onclick = () => submit({
-    kind: "transfer", target: recipient.value, amount: sendAmount.valueAsNumber,
+    kind: "transfer", target: recipient.value, amount: sendAmount,
   });
   const manage = el("manage") as HTMLDetailsElement;
   const target = el("target") as HTMLSelectElement;
@@ -910,16 +937,16 @@ async function connect() {
     const delta = operation.value === "remove" ? -n : n;
     const total = table.total ?? table.stack * table.seats.length;
     const error = !Number.isSafeInteger(n) || n < 1
-      ? "Enter a positive whole number."
+      ? tr("Enter a positive whole number.")
       : seat.balance + delta < 0
-        ? "Amount exceeds this stack."
-        : !Number.isSafeInteger(total + delta) ? "Total too large." : "";
+        ? tr("Amount exceeds this stack.")
+        : !Number.isSafeInteger(total + delta) ? tr("Total too large.") : "";
     el("changePreview").textContent = error ||
-      "Stack " + seat.balance + " → " + (seat.balance + delta) +
-      " · Table total " + (total + delta);
+      tr("Stack ") + seat.balance + " → " + (seat.balance + delta) +
+      tr(" · Table total ") + (total + delta);
     input("applyChange").disabled = !!error;
     el("applyChange").textContent = operation.value === "rebuy"
-      ? "Record rebuy" : "Apply adjustment";
+      ? tr("Record rebuy") : tr("Apply adjustment");
   }
   function resetChange() {
     changeAmount.value = operation.value === "rebuy" ? String(table!.stack) : "";
@@ -941,15 +968,15 @@ async function connect() {
     const label = s.name + " #" + (i + 1);
     const hand = t.poker?.hand;
     el("seatAccess").hidden = !hosting || solo || s.id === me;
-    el("seatAccess").textContent = t.blocked?.includes(s.id) ? "Allow rejoin" : "Kick player";
+    el("seatAccess").textContent = t.blocked?.includes(s.id) ? tr("Allow rejoin") : tr("Kick player");
     el("seatAccess").onclick = () => changeAccess(t, s.id, label);
     el("seatInfo").textContent = [
       presence(s.id),
-      (t.contributed?.[i] ?? 0) + " in pot",
-      s.balance + " stack",
+      (t.contributed?.[i] ?? 0) + tr(" in pot"),
+      s.balance + tr(" stack"),
       s.afk ? "🚽 AFK" : "",
-      t.turn === i ? "Current turn" : "",
-      hand && !hand.live.includes(i) ? "Out" : "",
+      t.turn === i ? tr("Current turn") : "",
+      hand && !hand.live.includes(i) ? tr("Out") : "",
     ].filter(Boolean).join(" · ");
     el("seatPlay").hidden = el("actorLabel").hidden || s.id === active();
     el("seatPlay").onclick = () => {
@@ -988,17 +1015,17 @@ async function connect() {
         const name = document.createElement("span");
         name.textContent = s.name;
         const meta = document.createElement("small");
-        meta.textContent = "#" + (i + 1) + (t.started ? " · " + s.balance + " chips" : "");
+        meta.textContent = "#" + (i + 1) + (t.started ? " · " + s.balance + tr(" chips") : "");
         const up = document.createElement("button");
         up.type = "button";
         up.textContent = "↑";
-        up.setAttribute("aria-label", "Move " + s.name + " up");
+        up.setAttribute("aria-label", tr("Move ") + s.name + tr(" up"));
         up.disabled = !hosting || reordering || i === 0;
         up.onclick = () => moveSeat(i, -1);
         const down = document.createElement("button");
         down.type = "button";
         down.textContent = "↓";
-        down.setAttribute("aria-label", "Move " + s.name + " down");
+        down.setAttribute("aria-label", tr("Move ") + s.name + tr(" down"));
         down.disabled = !hosting || reordering || i === t.seats.length - 1;
         down.onclick = () => moveSeat(i, 1);
         row.append(name, meta, up, down);
@@ -1047,13 +1074,13 @@ async function connect() {
     const { share, remainder } = payout(amount, winners.size || 1);
     const lines = [...winners].map(i =>
       t.seats[i].name + " #" + (i + 1) + " +" + share);
-    if (remainder) lines.push(remainder + (t.poker ? " carried to next hand" : " left in pot"));
-    el("payout").textContent = (pot?.name ?? "Pot") + " · " + amount + " chips\n" +
-      (lines.join(" · ") || "Tap one or more winners on the table");
+    if (remainder) lines.push(remainder + (t.poker ? tr(" carried to next hand") : tr(" left in pot")));
+    el("payout").textContent = (pot ? potName(pot.name) : tr("Pot")) + " · " + amount + tr(" chips\n") +
+      (lines.join(" · ") || tr("Tap one or more winners on the table"));
     input("award").disabled = !winners.size;
     const refund = refundableAmount(t);
     el("resetPot").hidden = !refund;
-    el("resetPot").textContent = "Reset · Return " + refund + " to contributors";
+    el("resetPot").textContent = tr("Reset · Return ") + refund + tr(" to contributors");
   }
   el("openAward").onclick = () => {
     picking = true;
@@ -1091,7 +1118,7 @@ async function connect() {
     if (hosting && (!t.started || !t.lateLocked))
       for (const [id, n] of requests) {
         const button = document.createElement("button");
-        button.textContent = "Approve " + n + " · " + id.slice(-5);
+        button.textContent = tr("Approve ") + n + " · " + id.slice(-5);
         const request = document.createElement("div");
         if (t.started) {
           const chips = document.createElement("input");
@@ -1099,16 +1126,16 @@ async function connect() {
           chips.type = "number";
           chips.min = "1";
           chips.inputMode = "numeric";
-          chips.setAttribute("aria-label", "Starting chips for " + n);
+          chips.setAttribute("aria-label", tr("Starting chips for ") + n);
           chips.value = buyIns.get(id) ?? String(t.stack);
           chips.oninput = () => buyIns.set(id, chips.value);
           button.disabled = !!t.poker?.hand;
-          if (button.disabled) button.textContent = n + " - after hand";
+          if (button.disabled) button.textContent = n + tr(" - after hand");
           button.onclick = () => commit(l => admitLate(l, id, n, chips.valueAsNumber), id);
           request.append(chips);
         } else button.onclick = () => commit(l => approve(l.table, id, n), id);
         const decline = document.createElement("button");
-        decline.textContent = "Decline";
+        decline.textContent = tr("Decline");
         decline.onclick = () => {
           buyIns.delete(id);
           requestTimes.delete(id);
@@ -1125,11 +1152,11 @@ async function connect() {
           const player = document.createElement("span");
           player.textContent = n;
           const detail = document.createElement("small");
-          detail.textContent = "Wants to join · " + id.slice(-5);
+          detail.textContent = tr("Wants to join · ") + id.slice(-5);
           player.append(detail);
           button.setAttribute("aria-label", button.textContent);
           button.textContent = "✓";
-          decline.setAttribute("aria-label", "Decline " + n + " · " + id.slice(-5));
+          decline.setAttribute("aria-label", tr("Decline ") + n + " · " + id.slice(-5));
           decline.textContent = "✕";
           request.append(avatar, player, button, decline);
           lobbyRequests.append(request);
@@ -1140,8 +1167,8 @@ async function connect() {
         if (editing === id) request.querySelector("input")?.focus({ preventScroll: true });
       }
     el("heading").textContent = t.started
-      ? "Players · " + t.seats.length
-      : "Players · " + t.seats.length;
+      ? tr("Players · ") + t.seats.length
+      : tr("Players · ") + t.seats.length;
     el("pot").textContent = String(t.pot);
     if (solo) {
       const signature = t.seats.map((s) => s.id + ":" + s.name).join("|");
@@ -1180,15 +1207,15 @@ async function connect() {
       const hand = t.poker?.hand;
       const tags = hand ? [
         hand.small === i ? "SB" : "", hand.big === i ? "BB" : "",
-        !hand.live.includes(i) ? "Out" :
+        !hand.live.includes(i) ? tr("Out") :
           t.turn != null && !s.balance ? "All-in" : "",
       ].filter(Boolean) : [];
       if (s.afk) tags.unshift("AFK");
       if (presence(s.id)) tags.unshift(presence(s.id));
       player.textContent = [s.name, ...tags].join(" · ");
       if (t.started) {
-        row.setAttribute("aria-label", label + ", " + contributed + " in pot, " +
-          s.balance + " stack" + (s.afk ? ", AFK" : ""));
+        row.setAttribute("aria-label", label + ", " + contributed + tr(" in pot, ") +
+          s.balance + tr(" stack") + (s.afk ? ", AFK" : ""));
         row.onclick = () => {
           if (!picking) return openSeat(t, i);
           if (!winners.delete(i)) winners.add(i);
@@ -1203,7 +1230,7 @@ async function connect() {
           (100 * (1 - slot / (sideCount + 1))) + "%";
         row.classList.toggle("folded", !!hand && !hand.live.includes(i));
         row.classList.toggle("mine", t.turn == null && s.id === active());
-        player.textContent = !solo && s.id === me ? "You" : s.name;
+        player.textContent = !solo && s.id === me ? tr("You") : s.name;
         player.title = label;
         if (tags.length) {
           const detail = document.createElement("small");
@@ -1223,22 +1250,22 @@ async function connect() {
       if (!t.started && !solo && (s.id === me || s.id === host)) {
         const role = document.createElement("small");
         role.textContent = [
-          s.id === me ? "You" : "",
-          s.id === host ? "Host" : "",
+          s.id === me ? tr("You") : "",
+          s.id === host ? tr("Host") : "",
         ]
           .filter(Boolean)
           .join(" · ");
         row.append(role);
       }
       const b = document.createElement("b");
-      b.textContent = t.started ? String(contributed) : "Seated";
-      if (t.started) b.title = "In pot";
+      b.textContent = t.started ? String(contributed) : tr("Seated");
+      if (t.started) b.title = tr("In pot");
       row.append(b);
       if (t.started) {
         const stack = document.createElement("small");
         stack.className = "stack";
-        stack.textContent = "Stack " + s.balance;
-        stack.title = "Total stack";
+        stack.textContent = tr("Stack ") + s.balance;
+        stack.title = tr("Total stack");
         row.append(stack);
       }
       if (s.afk) {
@@ -1251,7 +1278,7 @@ async function connect() {
       }
       if (!t.started && hosting && !solo && s.id !== me) {
         const remove = document.createElement("button");
-        remove.textContent = "Remove";
+        remove.textContent = tr("Remove");
         remove.onclick = () => changeAccess(t, s.id, label);
         row.append(remove);
       }
@@ -1261,7 +1288,7 @@ async function connect() {
     el("start").hidden = !hosting || t.started;
     el("lobbyOrder").hidden = !hosting || t.started || t.seats.length < 2;
     input("start").disabled = t.seats.length < 2;
-    el("start").textContent = t.seats.length < 2 ? "Waiting for players" : "Start game · " + t.seats.length + " players";
+    el("start").textContent = t.seats.length < 2 ? tr("Waiting for players") : tr("Start game · ") + t.seats.length + tr(" players");
     el("play").hidden = !t.started;
     renderTransfer(t);
     (el("play") as HTMLFieldSetElement).disabled = !ready || !!pending;
@@ -1291,7 +1318,7 @@ async function connect() {
     el("history").replaceChildren(
       ...t.history.map((entry) => {
         const line = document.createElement("div");
-        line.textContent = entry;
+        line.textContent = historyText(entry);
         return line;
       }),
     );
@@ -1417,12 +1444,17 @@ async function connect() {
   }
   el("resend").onclick = retryPending;
 
+  refreshSession = () => {
+    renderContext();
+    render();
+    if (!table) renderRecovery();
+  };
+
   if (solo && table) {
-    el("context").textContent = "Solo · This device";
     el("newTable").hidden = false;
     el("newTable").onclick = () => location.assign(location.pathname);
     el("actorLabel").hidden = table.seats.length === 1;
-    el("balance").previousElementSibling!.textContent = "Active stack";
+    el("balance").previousElementSibling!.textContent = tr("Active stack");
     actor.onchange = () => {
       sheet.close();
       previousPlayer = actor.value;
@@ -1443,14 +1475,14 @@ async function connect() {
   el("ping").onclick = () => {
     partner = hosting ? [...peers.keys()][0] : host;
     if (!peers.has(partner)) {
-      el("results").textContent = "Connect a friend first.";
+      bindText(el("results"), "Connect a friend first.");
       return;
     }
     run = uuid();
     replies.clear();
     duplicates = 0;
     began = performance.now();
-    el("results").textContent = "Waiting for replies…";
+    bindText(el("results"), "Waiting for replies…");
     const current = run;
     for (let n = 1; n <= 20; n++)
       setTimeout(
@@ -1462,7 +1494,8 @@ async function connect() {
     setTimeout(
       () => {
         if (run === current && replies.size < 20)
-          el("results").textContent += " Timed out.";
+          bindText(el("results"), el("results").textContent ?? "", text =>
+            (replies.size ? text + " " : "") + tr("Timed out."));
       },
       nostr ? 16000 : 10000,
     );
@@ -1532,13 +1565,13 @@ async function connect() {
       if (!replies.size) first = Math.round(performance.now() - began);
       if (replies.has(p.n)) duplicates++;
       replies.add(p.n);
-      el("results").textContent =
+      bindText(el("results"),
         replies.size +
         "/20 · " +
         duplicates +
         " duplicates · first " +
         first +
-        " ms";
+        " ms");
       return;
     }
     if (hosting) {
@@ -1619,7 +1652,7 @@ async function connect() {
         el("returnHome").hidden = !locked;
         awaitingApproval = !locked;
         if (
-          !el("status").textContent?.startsWith("Waiting for host approval") &&
+          !el("status").textContent?.startsWith(tr("Waiting for host approval")) &&
           p.type === "waiting"
         )
           log("Host received request · awaiting approval");
