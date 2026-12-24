@@ -76,4 +76,4 @@ The host can set **Late joining** in the lobby or table settings. **Host approva
 
 **Locked** stops new requests while existing players can reconnect. Anyone who saw the locked message can reopen the invite after the host enables approval.
 
-To kick a player during play, select their seat and choose **Kick player**. The host can take over their turn or select **Allow rejoin** so they can reopen the invite. Their chips and bets remain at the table. They sit out future poker hands until restored. The block applies to their saved browser identity. Review new requests even if the name looks familiar.
+To kick a player during play, select their seat and choose **Kick player**. The host can take over their turn or select **Allow rejoin** so they can tap **Rejoin table** in their existing tab or reopen the original invite. Their chips and bets remain at the table. They sit out future poker hands until restored. The block applies to their saved browser identity. Review new requests even if the name looks familiar.

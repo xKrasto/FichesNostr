@@ -351,14 +351,27 @@ try {
   await toggleAccess();
   await b.waitForSelector('#connectionNote:has-text("Access revoked")');
   assert.ok(await b.isDisabled("#openAdd"));
+  await b.click("#rejoin");
+  await b.waitForSelector('#connectionNote:has-text("Access revoked")');
+  assert.ok(await b.isDisabled("#openAdd"));
+  await toggleAccess();
+  await b.waitForSelector('#connectionNote:has-text("Access restored")');
+  assert.ok(await b.isDisabled("#openAdd"));
+  await b.click("#rejoin");
+  await b.waitForSelector("#openAdd:enabled");
+  assert.equal(await b.innerText("#pot"), pot);
+  await toggleAccess();
+  await b.waitForSelector('#connectionNote:has-text("Access revoked")');
   assert.equal(await a.innerText("#pot"), pot);
   await a.reload();
   await a.waitForSelector('#seats:has-text("Revoked")');
   await toggleAccess();
   await a.waitForSelector('#seats:has-text("Awaiting rejoin")');
   await b.unroute(site);
-  await b.reload();
+  await b.click("#rejoin");
   await b.waitForSelector("#openAdd:enabled");
+  assert.ok(await b.isHidden("#rejoin"));
+  assert.equal(await a.locator("#seats .row").count(), 2);
   assert.equal(await b.innerText("#pot"), pot);
   if (!nostr) {
     await b.evaluate(() => { window.dropPackets = true; window.droppedMove = null; });

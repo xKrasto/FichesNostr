@@ -18,7 +18,7 @@ The host tracks guest check-ins and moves in memory. Active Nostr guests check i
 
 Guests can leave from the lobby, table settings or the disconnected view. A connected guest waits up to 1.5 seconds for the host to acknowledge departure. Leaving offline only exits locally. The host keeps the seat and chips, and the same identity can return through the invite. A pending action can still have counted.
 
-Before play, **Remove** deletes the lobby seat and blocks that identity for this table. During play, the host can select a seat and **Kick player**. The host keeps the seat, turn, stack, committed bets and payout eligibility, and can take over the turn or use **Allow rejoin**. The player then reopens the invite. Access changes persist across host reloads and gameplay undo.
+Before play, **Remove** deletes the lobby seat and blocks that identity for this table. During play, the host can select a seat and **Kick player**. The host keeps the seat, turn, stack, committed bets and payout eligibility, and can take over the turn or use **Allow rejoin**. The player can then tap **Rejoin table** or reopen the original invite. Play stays disabled until the host confirms the restored seat. Access changes persist across host reloads and gameplay undo.
 
 Disconnected guests can inspect the last standings in their open tab. After 90 seconds without a host reply, the reconnecting view says **Host unreachable**. It keeps checking for the host. The last snapshot may be stale and cannot settle the table. The guest stores its latest accepted snapshot locally, keyed by invite fingerprint and player identity. A built service worker caches only the application shell for offline reopening. Saved results are read-only until a fresh host snapshot arrives.
 

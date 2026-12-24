@@ -130,7 +130,7 @@ if (localRoom || (inviteToken() && savedTable === inviteToken())) {
 type Packet =
   | { type: "leave"; token: string }
   | { type: "left"; token: string }
-  | { type: "removed"; revision: number }
+  | { type: "removed" | "restored"; revision: number }
   | { type: "hello"; secret: string; name: string; revision?: number }
   | { type: "current"; revision: number }
   | { type: "state"; table: Table; ack?: string; error?: string }
@@ -478,7 +478,7 @@ async function connect() {
   let lastHello = 0,
     locked = false,
     awaitingApproval = false;
-  let leaving = "", removedAt = -1;
+  let leaving = "", removedAt = -1, restoredAt = -1;
   const hello = () => {
     if (locked || leaving) return;
     lastHello = Date.now();
@@ -623,28 +623,35 @@ async function connect() {
     sheet.close();
     void commit(l => setSeatAccess(l.table, id, allow, t.revision)).then(saved => {
       if (!saved) return;
-      if (allow) absent.set(id, "Awaiting rejoin");
-      say(allow ? "Access restored. Ask the player to reopen the invite." :
+      if (allow) {
+        absent.set(id, "Awaiting rejoin");
+        send(id, { type: "restored", revision: t.revision + 1 });
+      }
+      say(allow ? "Access restored. The player can tap Rejoin table." :
         t.started ? "Access revoked. Seat and chips retained." : "Player removed.");
       render();
     });
   }
   function renderRecovery() {
-    if (hosting || !table) return;
+    if (hosting || (!table && removedAt < 0)) return;
     const age = Math.max(0, Math.floor((Date.now() - last) / 1000));
-    const note = removedAt >= 0 ? "Access revoked by host." : leaving ? "Leaving table..." :
+    const note = leaving ? "Leaving table..." :
+      removedAt >= 0 ? (!locked ? "Checking seat access..." :
+        restoredAt > removedAt ? "Access restored. Your seat is ready." :
+        "Access revoked by host. Rejoin once the host restores access.") :
       ready ? "" : cached ? (age >= 90 ? "Host unreachable. " : "") +
         "Saved " + new Date(snapshotTime).toLocaleString() + " - reconnecting..." :
       (age >= 90 ? "Host unreachable" : "Waiting for host") +
         " - last reply " + age + "s ago. Reconnecting...";
     el("recovery").hidden = !note;
     el("connectionNote").textContent = note;
-    el("lastSummary").hidden = !table.started;
+    el("rejoin").hidden = !!leaving || ready || (removedAt < 0 && !cached);
+    el("lastSummary").hidden = !table?.started;
     el("staleNote").hidden = !note;
     el("staleNote").textContent = note ? "Last known balances may be stale. This is not a final settlement." +
       (pending ? " Your last move is unconfirmed." : "") : "";
     el("leaveTable").hidden = false;
-    const parent = note ? el("recovery") : table.started ? el("settingsPane") : el("board");
+    const parent = note ? el("recovery") : table?.started ? el("settingsPane") : el("board");
     if (el("leaveTable").parentElement !== parent) parent.append(el("leaveTable"));
   }
   el("lobbyOrder").onclick = () => showPane("Order", "Reorder players");
@@ -1514,14 +1521,24 @@ async function connect() {
     } else if (id === host) {
       if (p.type === "removed" && Number.isSafeInteger(p.revision) &&
           p.revision >= (table?.revision ?? 0)) {
-        removedAt = Math.max(removedAt, p.revision);
+        if (p.revision < restoredAt || p.revision < removedAt) return;
+        removedAt = p.revision;
         ready = false;
         locked = true;
         sheet.close();
-        say("Access revoked. Reopen the invite if the host restores access.");
-        el("returnHome").hidden = false;
+        say("Access revoked by host.");
+        el("returnHome").hidden = !!table;
+        renderRecovery();
         el("retry").hidden = true;
         render();
+        return;
+      }
+      if (p.type === "restored" && removedAt >= 0 &&
+          Number.isSafeInteger(p.revision) && p.revision > removedAt) {
+        // This notice only updates the UI. A fresh host snapshot grants access.
+        restoredAt = p.revision;
+        say("Access restored.");
+        renderRecovery();
         return;
       }
       if (removedAt >= 0 && p.type !== "state") return;
@@ -1625,6 +1642,16 @@ async function connect() {
     }, 150);
   }
   window.addEventListener("online", scheduleSync);
+  el("rejoin").onclick = () => {
+    if (hosting || ready || leaving) return;
+    locked = false;
+    timedOut = false;
+    say("Rejoining table...");
+    renderRecovery();
+    if (!relay && !peers.has(host)) return location.reload();
+    relay?.retry();
+    hello();
+  };
   el("retry").onclick = () => {
     // A disconnected WebRTC room has no channel for an application handshake.
     if (!relay && !peers.size) return location.reload();
