@@ -46,7 +46,10 @@ export function create(
   };
 }
 export type Table = ReturnType<typeof create>["table"];
-export type Ledger = ReturnType<typeof create> & { previous?: Table };
+export type Ledger = ReturnType<typeof create> & {
+  previous?: Table;
+  journal?: { revision: number; at: string; action: string }[];
+};
 
 export function approve(t: Table, id: string, name: string) {
   if (t.started || t.blocked?.includes(id) || t.seats.some((s) => s.id === id))

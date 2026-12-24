@@ -53,6 +53,11 @@ const setInvite = (token: string) => {
   url.hash = "";
   history.replaceState(null, "", url);
 };
+if ("serviceWorker" in navigator && new URL(import.meta.url).pathname.includes("/assets/")) {
+  navigator.serviceWorker.register("./offline.js").catch(() => {
+    console.warn("Offline app cache unavailable");
+  });
+}
 const initialToken = inviteToken();
 if (initialToken && location.hash) setInvite(initialToken);
 el("open").onclick = () => {
@@ -96,9 +101,26 @@ function showJoin() {
 }
 el("enter").onclick = () =>
   connect().catch((e) => {
+    releaseSession?.();
+    releaseSession = undefined;
     say(e.message);
     input("enter").disabled = false;
   });
+let releaseSession: (() => void) | undefined;
+async function claimSession(room: string) {
+  if (!navigator.locks) throw Error("Use a browser with Web Locks on HTTPS or localhost.");
+  await new Promise<void>((resolve, reject) => {
+    navigator.locks.request("fiches:" + room, { ifAvailable: true }, lock => {
+      if (!lock) throw Error("This table is already open in another tab. Close it and retry here.");
+      return new Promise<void>(release => {
+        releaseSession = release;
+        resolve();
+      });
+    }).catch(reject);
+  });
+}
+window.addEventListener("pagehide", () => releaseSession?.());
+window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 const savedTable = (sessionStorage.getItem("table") || "").replace(/^#/, "");
 if (localRoom || (inviteToken() && savedTable === inviteToken())) {
   input("name").value = localRoom ? "Player 1" : sessionStorage.getItem("name") || "";
@@ -127,6 +149,7 @@ async function connect() {
   const [room, secret, invited] = solo ? [localRoom || uuid(), "", ""] : fresh
     ? [uuid(), uuid(), ""]
     : parse(token);
+  await claimSession(room);
   const nostr = !solo && (fresh ? input("mode").value === "nostr" : invited.length === 64);
   const key = (nostr ? "nostr:" : "key:") + room;
   const saved = solo ? undefined : await get<string>(key);
@@ -147,6 +170,51 @@ async function connect() {
   const hosting = host === me;
   const db = (solo ? "solo:" : "ledger:") + room;
   let table: Table | undefined;
+  // Bind saved guest data to this exact invite without storing the invite secret.
+  const inviteId = hosting ? "" : Array.from(new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
+  ), byte => byte.toString(16).padStart(2, "0")).join("");
+  const guestKey = "guest:" + inviteId + ":" + me;
+  const pendingKey = "pending:" + guestKey;
+  let pending: Move | undefined;
+  let snapshotTime = 0;
+  let cached = false;
+  if (!hosting) {
+    let snapshot: { table: Table; at: number } | null = null;
+    try {
+      snapshot = JSON.parse(localStorage.getItem(guestKey) || "null");
+    } catch {
+      el("storageWarning").hidden = false;
+    }
+    if (snapshot?.table?.room === room && snapshot.table.host === host &&
+        Number.isSafeInteger(snapshot.at) && Number.isSafeInteger(snapshot.table.revision) &&
+        Array.isArray(snapshot.table.history) && Array.isArray(snapshot.table.seats) &&
+        snapshot.table.seats.some(s => s?.id === me)) {
+      table = snapshot.table;
+      snapshotTime = snapshot.at;
+      cached = true;
+    }
+    const legacy = "move:" + room;
+    const raw = localStorage.getItem(pendingKey) ?? (saved && token === savedTable && sessionStorage.getItem(legacy));
+    if (raw) {
+      try {
+        const move = JSON.parse(raw);
+        if (move?.room !== room || typeof move.id !== "string" ||
+            !move.id.trim() || move.id.length > 64 || !Number.isSafeInteger(move.revision) ||
+            move.revision < 0 || !["put", "transfer", "pass", "afk", "check", "call",
+              "raise", "fold", "award"].includes(move.kind))
+          throw Error("Invalid pending move");
+        pending = move;
+      } catch {
+        localStorage.removeItem(pendingKey);
+        const warning = el("storageWarning");
+        warning.textContent = "Could not recover your last move. Check the history with the host before playing again.";
+        warning.hidden = false;
+      }
+      if (pending && !localStorage.getItem(pendingKey)) localStorage.setItem(pendingKey, raw);
+      sessionStorage.removeItem(legacy);
+    }
+  }
   if (fresh) {
     const ledger = create(room, host, name, input("stack").valueAsNumber);
     if (solo) {
@@ -428,10 +496,7 @@ async function connect() {
     checkRelays();
     setInterval(checkRelays, 1500);
   }
-  const pendingKey = "move:" + room;
-  let pending: Move | undefined = JSON.parse(
-    sessionStorage.getItem(pendingKey) || "null",
-  );
+  if (cached) say("Showing saved standings while reconnecting.");
   el("setup").hidden = true;
   el("session").hidden = false;
   el("context").textContent =
@@ -482,6 +547,38 @@ async function connect() {
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
   }
+  el("exportSummary").onclick = async () => {
+    if (!table) return;
+    const t = table;
+    const offline = !ready;
+    const unconfirmed = !!pending;
+    const at = hosting ? Date.now() : snapshotTime;
+    try {
+      const ledger = hosting ? await get<Ledger>(db) : undefined;
+      const report = {
+        revision: t.revision,
+        snapshotAt: new Date(at).toISOString(),
+        source: hosting ? "Host" : offline ? "Last known standings (may be stale)" : "Guest",
+        unconfirmedMove: unconfirmed,
+        unassignedPot: t.pot,
+        totalChips: t.total ?? t.stack * t.seats.length,
+        players: t.seats.map((s, i) => ({
+          seat: i + 1, name: s.name, funded: t.funding?.[i] ?? null, stack: s.balance,
+          net: t.funding?.[i] == null ? null : s.balance - t.funding[i],
+          inPot: t.contributed?.[i] ?? null,
+        })),
+        recentMoves: t.history,
+        transactions: ledger?.journal?.filter(entry => entry.revision <= t.revision),
+      };
+      const link = document.createElement("a");
+      link.download = "fiches-" + new Date().toISOString().slice(0, 10) + "-r" + t.revision + ".json";
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch {
+      say("Could not export standings. Check browser storage.");
+    }
+  };
   el("lastSummary").onclick = () => showPane("Summary", "Last known standings");
   function finishLeave() {
     sessionStorage.removeItem("table");
@@ -489,8 +586,14 @@ async function connect() {
   }
   el("leaveTable").onclick = () => {
     if (leaving || !confirm(pending
-      ? "Your move may already have counted. Leave with its outcome unknown?"
+      ? "Leave and stop retrying your move? It may already have counted. Check with the host before repeating it."
       : "Leave this table? Your chips stay at the table.")) return;
+    // Only an explicit departure abandons retries. A closed tab keeps its outbox.
+    if (pending) {
+      localStorage.removeItem(pendingKey);
+      clearTimeout(retryTimer);
+      pending = undefined;
+    }
     if (!ready || locked) return finishLeave();
     sheet.close();
     leaving = uuid();
@@ -530,7 +633,9 @@ async function connect() {
     if (hosting || !table) return;
     const age = Math.max(0, Math.floor((Date.now() - last) / 1000));
     const note = removedAt >= 0 ? "Access revoked by host." : leaving ? "Leaving table..." :
-      ready ? "" : (age >= 90 ? "Host unreachable" : "Waiting for host") +
+      ready ? "" : cached ? (age >= 90 ? "Host unreachable. " : "") +
+        "Saved " + new Date(snapshotTime).toLocaleString() + " - reconnecting..." :
+      (age >= 90 ? "Host unreachable" : "Waiting for host") +
         " - last reply " + age + "s ago. Reconnecting...";
     el("recovery").hidden = !note;
     el("connectionNote").textContent = note;
@@ -556,7 +661,7 @@ async function connect() {
       showPane(key, title);
     };
   }
-  el("menu").onclick = () => el("openSettings").click();
+  el("menu").onclick = () => showPane("Settings", panes.Settings);
   el("undo").onclick = el("historyUndo").onclick = () => {
     if (hosting && table?.canUndo && confirm("Undo this move?\n" + table.history[0]))
       submit({ kind: "undo" });
@@ -1131,7 +1236,14 @@ async function connect() {
       await update<Ledger>(db, (l) => {
         if (!l) throw Error("Missing ledger");
         try {
+          const revision = l.table.revision;
+          const history = l.table.history;
           change(l);
+          if (l.table.revision !== revision && history !== l.table.history) {
+            (l.journal ??= []).push({
+              revision: l.table.revision, at: new Date().toISOString(), action: l.table.history[0],
+            });
+          }
         } catch (e) {
           error = (e as Error).message;
         }
@@ -1202,7 +1314,13 @@ async function connect() {
     }
     retryDelay = 3000;
     pending = m;
-    sessionStorage.setItem(pendingKey, JSON.stringify(m));
+    try {
+      localStorage.setItem(pendingKey, JSON.stringify(m));
+    } catch {
+      pending = undefined;
+      say("Move not sent. Free up browser storage first.");
+      return;
+    }
     retryPending();
     say("Waiting for confirmation…");
     render();
@@ -1450,6 +1568,15 @@ async function connect() {
         if (!stale) {
           if (!ready) log("Host snapshot received");
           table = p.table;
+          cached = false;
+          snapshotTime = Date.now();
+          if (changed) {
+            try {
+              localStorage.setItem(guestKey, JSON.stringify({ table, at: snapshotTime }));
+            } catch {
+              el("storageWarning").hidden = false;
+            }
+          }
           locked = false;
           el("returnHome").hidden = true;
           awaitingApproval = false;
@@ -1463,7 +1590,7 @@ async function connect() {
             else selectAmount(0);
           }
           pending = undefined;
-          sessionStorage.removeItem(pendingKey);
+          localStorage.removeItem(pendingKey);
         }
         if (changed || confirmed)
           say(

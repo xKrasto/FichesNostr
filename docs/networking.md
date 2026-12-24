@@ -4,7 +4,7 @@
 
 New tables default to signed ephemeral Nostr events (kind 21111) via nostr-tools 2.26.1. Each room uses fresh per-browser keys stored in IndexedDB. Invitations carry the 64-character host public key. Older 22-character host IDs still select Trystero. No WebRTC connection is created in Nostr mode.
 
-Guests send requests to the host. The host sends each approved guest a separate NIP-44 v2 encrypted snapshot. Relays see public keys, timing and ciphertext sizes and could retain events. Keep invitation links private. Relay availability and delivery are best effort. Both transports retry a pending move with its original ID and revision using jittered backoff capped at 30 seconds. A guest restores the pending move from session storage after reload and retries after syncing with the host. A secondary relay reconnecting while another stays open leaves the retry schedule intact. The host ledger handles duplicate actions. Device clocks should be within 90 seconds.
+Guests send requests to the host. The host sends each approved guest a separate NIP-44 v2 encrypted snapshot. Relays see public keys, timing and ciphertext sizes and could retain events. Keep invitation links private. Relay availability and delivery are best effort. Both transports retry a pending move with its original ID and revision using jittered backoff capped at 30 seconds. A guest restores the pending move from local storage after reopening the same invite in the same profile and retries after syncing with the host. A secondary relay reconnecting while another stays open leaves the retry schedule intact. The host ledger handles duplicate actions. Device clocks should be within 90 seconds.
 
 ### Traffic and recovery
 
@@ -20,7 +20,9 @@ Guests can leave from the lobby, table settings or the disconnected view. A conn
 
 Before play, **Remove** deletes the lobby seat and blocks that identity for this table. During play, the host can select a seat and **Kick player**. The host keeps the seat, turn, stack, committed bets and payout eligibility, and can take over the turn or use **Allow rejoin**. The player then reopens the invite. Access changes persist across host reloads and gameplay undo.
 
-Disconnected guests can inspect the last standings in their open tab. After 90 seconds without a host reply, the reconnecting view says **Host unreachable**. It keeps checking for the host. The last snapshot may be stale and cannot settle the table. Closing or reloading that tab without the host online loses the local standings view.
+Disconnected guests can inspect the last standings in their open tab. After 90 seconds without a host reply, the reconnecting view says **Host unreachable**. It keeps checking for the host. The last snapshot may be stale and cannot settle the table. The guest stores its latest accepted snapshot locally, keyed by invite fingerprint and player identity. A built service worker caches only the application shell for offline reopening. Saved results are read-only until a fresh host snapshot arrives.
+
+Web Locks serialize table ownership within one browser profile and origin. They do not coordinate devices or transfer host authority. The host writes transaction history alongside the ledger in IndexedDB. Only the recent history window travels in snapshots. Exported JSON omits room credentials, player keys and pending move contents.
 
 ## Original WebRTC mode
 

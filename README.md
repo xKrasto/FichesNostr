@@ -18,6 +18,14 @@ With Node 22.14 or newer, run `npm ci`, `npm run build` and `npm run preview`. O
 
 Run `npm test` for ledger tests. With preview running on port 4173 and Microsoft Edge installed, run `npm run smoke` for the two-browser test. See [local results and phone checklist](docs/checks.md).
 
+## Recover a session
+
+Reopen the original invite in the same browser profile and enter your name. The browser allows one active tab per table in that profile. Close the other tab and retry if the table is already open. Use HTTPS or localhost with Web Locks support.
+
+After the production app has loaded online and cached its files, a guest can reopen the link offline. Choose **Last known standings** to inspect saved balances. Play stays disabled until the host answers. An unconfirmed move is saved before sending and retried with its original ID and table revision. Choosing **Leave table** stops future retries. A move already sent may still count. Leave the browser's site data intact for recovery. Private browsing, storage eviction or switching devices can lose saved data.
+
+Choose **Table settings ? Session summary ? Export summary (JSON)** to save player names, funding, stacks, net changes, the unassigned pot and recent moves. Hosts also get a transaction log of moves and late buy-ins recorded from this version onward. Guest exports flag unconfirmed moves and offline results. Files contain player names, so share them carefully.
+
 ## Poker
 
 Start a table with at least two funded seats and an empty pot. Select **Poker**, enter both blinds (or leave both at zero), then choose **Start hand**. The dealer (D) rotates between funded seats. Heads up, the dealer posts the small blind. Without blinds, action starts left of the dealer.

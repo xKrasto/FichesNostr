@@ -18,8 +18,9 @@ async function until(condition) {
     await new Promise(resolve => setTimeout(resolve, 20));
   }
 }
-async function phone() {
-  const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
+async function phone(context) {
+  context ??= await browser.newContext({ viewport: { width: 375, height: 740 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(18000);
   page.on("pageerror", (e) => console.error(e.name));
   if (nostr)
@@ -31,8 +32,8 @@ async function phone() {
       const send = RTCDataChannel.prototype.send;
       RTCDataChannel.prototype.send = function (data) {
         if (window.dropPackets) {
-          const key = Object.keys(sessionStorage).find(k => k.startsWith("move:"));
-          const move = key && JSON.parse(sessionStorage.getItem(key));
+          const key = Object.keys(localStorage).find(k => k.startsWith("pending:guest:"));
+          const move = key && JSON.parse(localStorage.getItem(key));
           const payload = typeof data === "string" ? data : new TextDecoder().decode(data);
           if (move && payload.includes(move.id)) {
             window.droppedMove = move.id;
@@ -79,8 +80,17 @@ async function phone() {
   });
   return page;
 }
-const a = await phone(),
-  b = await phone();
+const a = await phone();
+let b = await phone();
+async function downloadSummary(page) {
+  const download = page.waitForEvent("download");
+  await page.click("#exportSummary");
+  const file = await download;
+  const { readFile } = await import("node:fs/promises");
+  const raw = await readFile(await file.path(), "utf8");
+  assert.ok(!raw.includes(page.url().split("uuid=")[1].split(".")[1]));
+  return JSON.parse(raw);
+}
 try {
   await a.clock.install();
   if (nostr) await b.clock.install();
@@ -96,6 +106,12 @@ try {
   }
   await a.click("#enter");
   await a.waitForSelector("#copy");
+  const duplicate = await a.context().newPage();
+  await duplicate.goto(a.url());
+  await duplicate.fill("#name", "Alice");
+  await duplicate.click("#enter");
+  await duplicate.waitForSelector('#status:has-text("already open")');
+  await duplicate.close();
   await a.clock.fastForward(25000);
   console.log(await a.innerText("#status"));
   assert.doesNotMatch(await a.innerText("#status"), /timed out/i);
@@ -196,9 +212,31 @@ try {
     await a.reload();
     await a.waitForSelector('#pot:text-is("30")');
     assert.ok(await b.isVisible("#resend"));
+    const context = b.context();
+    const invite = b.url();
+    await b.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state === "activated");
+    await b.close();
+    await context.setOffline(true);
+    b = await phone(context);
+    await b.clock.install({ time: new Date(await a.evaluate(() => Date.now())) });
+    await b.goto(invite);
+    await b.fill("#name", "Bob");
+    await b.click("#enter");
+    await b.waitForSelector('#connectionNote:has-text("Saved")');
+    assert.ok(await b.isDisabled("#openAdd"));
+    await b.click("#lastSummary");
+    const report = await downloadSummary(b);
+    assert.equal(report.unassignedPot, 10);
+    assert.equal(report.unconfirmedMove, true);
+    assert.match(report.source, /stale/);
+    await b.click("#closeSheet");
     dropHost = false;
-    await b.unroute(site);
-    await b.reload();
+    await context.setOffline(false);
+    await b.evaluate(() => window.dispatchEvent(new Event("online")));
+    await b.waitForSelector("#openAdd:enabled");
+    assert.ok(!await b.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("pending:guest:"))));
+    console.log("Offline reopen, export and durable receipt recovery passed");
   }
   await b.waitForSelector('#pot:text-is("30")');
   for (const p of [a, b]) {
@@ -206,6 +244,13 @@ try {
     assert.deepEqual(await p.locator("#seats .stack").allTextContents(), ["Stack 90", "Stack 80"]);
   }
   await b.waitForSelector("#resend", { state: "hidden" });
+  await a.click("#menu");
+  await a.click("#openSummary");
+  const report = await downloadSummary(a);
+  assert.equal(report.transactions.length, 2);
+  assert.equal(report.unassignedPot, 30);
+  assert.deepEqual(report.players.map(p => p.stack), [90, 80]);
+  await a.click("#closeSheet");
   await a.click("#openAward");
   await a.click('#seats button[aria-label^="Bob #2,"]');
   await a.click("#award");
@@ -315,12 +360,32 @@ try {
   await b.reload();
   await b.waitForSelector("#openAdd:enabled");
   assert.equal(await b.innerText("#pot"), pot);
+  if (!nostr) {
+    await b.evaluate(() => { window.dropPackets = true; window.droppedMove = null; });
+    await b.click("#openAdd");
+    await b.fill("#amount", "5");
+    await b.click("#put");
+    await b.waitForFunction(() => window.droppedMove);
+  }
   await b.click("#menu");
   b.once("dialog", dialog => dialog.accept());
   await b.click("#leaveTable");
   await a.waitForSelector('#seats:has-text("Left")');
   await b.waitForSelector("#createTable");
+  assert.ok(!await b.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("pending:guest:"))));
   assert.equal(await a.innerText("#pot"), pot);
+  if (!nostr) {
+    await b.context().setOffline(true);
+    const offline = await b.context().newPage();
+    await offline.goto(a.url());
+    await offline.fill("#name", "Bob");
+    await offline.click("#enter");
+    await offline.waitForSelector('#connectionNote:has-text("Saved")');
+    assert.equal(await offline.innerText("#pot"), pot);
+    assert.ok(await offline.isDisabled("#openAdd"));
+    await offline.close();
+    await b.context().setOffline(false);
+  }
   await a.click("#menu");
   await a.selectOption("#lateJoin", "locked");
   await a.waitForSelector("#lateJoin:enabled");
