@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#111114" />
   <title>FichesNostr</title
   >
-  <script type="module" crossorigin src="/FichesNostr/assets/index-DrTljkhK.js"></script>
-  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-BpEA7-qd.css">
+  <script type="module" crossorigin src="/FichesNostr/assets/index-BQKpHQJ8.js"></script>
+  <link rel="stylesheet" crossorigin href="/FichesNostr/assets/index-CbjE_DEY.css">
 
   <body>
     <main>
@@ -121,15 +121,33 @@
               <div class="submit"><button id="fold">Fold</button><button id="match">Check</button><button id="openRaise">Raise</button></div>
             </fieldset>
             <fieldset id="turnActions">
-            <button id="openAdd">Add chips</button>
-            <button id="openSend">Send</button>
-            <button id="pass" hidden>Pass turn</button>
+            <div class="actions">
+              <label for="amount">Chips to add</label>
+              <button id="pass" hidden>Pass turn</button>
+              <button id="clear">Clear</button><button id="all">All in</button>
+            </div>
+            <div id="chips" aria-label="Add chips to your selection">
+              <button data-chip="1">1</button><button data-chip="5">5</button>
+              <button data-chip="10">10</button
+              ><button data-chip="25">25</button>
+              <button data-chip="100">100</button>
+            </div>
+            <div class="submit">
+              <input
+                id="amount"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                placeholder="0"
+              /><button id="put">Add to pot</button>
+            </div>
             </fieldset>
             <button id="openDeal">Start hand</button>
             <button id="openAward">Award pot</button>
             <div id="awardBox" hidden>
               <p id="payout" aria-live="polite"></p>
               <div class="submit"><button id="cancelAward">Cancel</button><button id="award">Confirm payout</button></div>
+              <button id="resetPot" hidden>Reset</button>
             </div>
             <div class="tools"><button id="openHistory">↺ History</button><button id="afk" aria-pressed="false">🚽 AFK</button><button id="openSettings">Table settings ⚙</button></div>
           </fieldset>
@@ -207,27 +225,6 @@
               <p id="sendPreview" aria-live="polite"></p>
               <button id="sendChips" disabled>Send chips</button>
             </details>
-            </div>
-            <div id="addPane">
-            <div class="actions">
-              <label for="amount">Chips to add</label>
-              <button id="clear">Clear</button><button id="all">All in</button>
-            </div>
-            <div id="chips" aria-label="Add chips to your selection">
-              <button data-chip="1">+1</button><button data-chip="5">+5</button>
-              <button data-chip="10">+10</button
-              ><button data-chip="25">+25</button>
-              <button data-chip="100">+100</button>
-            </div>
-            <div class="submit">
-              <input
-                id="amount"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                placeholder="0"
-              /><button id="put">Add to pot</button>
-            </div>
             </div>
             <div id="raisePane">
               <label id="raiseLabel" for="raiseTo">Raise to</label>

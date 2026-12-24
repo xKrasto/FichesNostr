@@ -1,5 +1,5 @@
-const version = "054b9eb3a130f634";
-const assets = ["/FichesNostr/assets/index-DrTljkhK.js","/FichesNostr/assets/index-BpEA7-qd.css"];
+const version = "279b33046d5770d1";
+const assets = ["/FichesNostr/assets/index-BQKpHQJ8.js","/FichesNostr/assets/index-CbjE_DEY.css"];
 const root = self.registration.scope;
 const prefix = "fiches-shell:" + root;
 const name = prefix + version;
