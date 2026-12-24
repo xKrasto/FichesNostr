@@ -122,7 +122,15 @@ try {
   assert.equal(await b.innerText("#enter"), "Request seat");
   await b.fill("#name", "Bob");
   await b.click("#enter");
-  await a.click("#requests button:first-child");
+  await a.locator("#seats").getByRole("button", { name: /Approve Bob/ }).click();
+  await a.click("#initialMode");
+  await a.click('#modePicker [value="ordered"]');
+  assert.equal(await a.innerText("#initialMode"), "Ordered turns");
+  await a.click("#initialMode");
+  await a.click('#modePicker [value="free"]');
+  await a.click("#lateInfo");
+  assert.ok(await a.isVisible("#lateHint"));
+  await a.click("#lateInfo");
   for (const page of [a, b]) {
     assert.match(
       await page.textContent("#events"),
@@ -131,10 +139,13 @@ try {
         : /Bundled remote candidates · (host|srflx)/,
     );
   }
-  await b.click("#session > details:last-of-type summary");
-  await b.click("#ping");
-  await b.waitForSelector('#results:has-text("20/20 · 0 duplicates")');
-  console.log(await b.innerText("#results"));
+  for (const page of [a, b]) {
+    assert.ok(await page.isHidden("#diagnostics"));
+    assert.ok(await page.isHidden("#connectionTest"));
+  }
+  await b.dispatchEvent("#ping", "click");
+  await b.waitForFunction(() => document.querySelector("#results").textContent.includes("20/20 \u00b7 0 duplicates"));
+  console.log(await b.textContent("#results"));
   if (nostr) {
     const c = await phone();
     await c.goto(a.url());
@@ -400,8 +411,8 @@ try {
     await b.context().setOffline(false);
   }
   await a.click("#menu");
-  await a.selectOption("#lateJoin", "locked");
-  await a.waitForSelector("#lateJoin:enabled");
+  await a.check('#lateJoin [value="locked"]');
+  await a.waitForSelector("#lateJoin input:enabled");
   await a.click("#closeSheet");
   const late = await phone();
   if (nostr) await late.clock.install({ time: new Date(await a.evaluate(() => Date.now())) });
@@ -410,8 +421,8 @@ try {
   await late.click("#enter");
   await late.waitForSelector('#status:has-text("Seats locked")');
   await a.click("#menu");
-  await a.selectOption("#lateJoin", "approval");
-  await a.waitForSelector("#lateJoin:enabled");
+  await a.check('#lateJoin [value="approval"]');
+  await a.waitForSelector("#lateJoin input:enabled");
   await a.click("#closeSheet");
   await late.reload();
   const buyIn = a.getByLabel("Starting chips for Dana");

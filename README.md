@@ -72,7 +72,7 @@ The host manages the table. Cards and host migration are outside the app.
 
 ## Joining after play starts
 
-The host can set **Late joining** in the lobby or table settings. **Host approval** is the default. Share the existing link or use **Invite players** in settings. Review the requested name and identity suffix, choose a starting stack and approve or decline. The stack defaults to the original buy-in and counts as new funding. The pot, existing balances and current turn stay unchanged. New players join at the end of the order. Poker requests wait for approval until the hand is settled. Adding a player clears undo for the preceding move.
+The host can set **Late joining** in the lobby or table settings. **Allowed** is the default and requires host approval. Share the existing link or use **Invite players** in settings. Review the requested name and identity suffix, choose a starting stack and approve or decline. The stack defaults to the original buy-in and counts as new funding. The pot, existing balances and current turn stay unchanged. New players join at the end of the order. Poker requests wait for approval until the hand is settled. Adding a player clears undo for the preceding move.
 
 **Locked** stops new requests while existing players can reconnect. Anyone who saw the locked message can reopen the invite after the host enables approval.
 

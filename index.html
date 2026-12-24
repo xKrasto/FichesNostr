@@ -42,11 +42,7 @@
           <input id="extras" placeholder="Bob, Charlie" />
         </label>
         <div id="gameSetup">
-        <label>Play mode<select id="initialMode">
-          <option value="free">Free play</option>
-          <option value="ordered">Ordered turns</option>
-          <option value="poker">Poker</option>
-        </select></label>
+        <label>Play mode<button type="button" class="modeChoice" id="initialMode" value="free" aria-haspopup="dialog">Free play</button></label>
         <label id="stackLabel"
           >Chips per player<input
             id="stack"
@@ -99,9 +95,16 @@
           <div id="seats"></div>
           </div>
           <div id="lobbySettings" hidden></div>
-          <label id="latePolicy" hidden>Late joining
-            <select id="lateJoin"><option value="approval">Host approval</option><option value="locked">Locked</option></select>
-          </label>
+          <div id="latePolicy" hidden>
+            <div class="policyHead"><span id="lateTitle">Late joining</span>
+              <button id="lateInfo" type="button" aria-label="About late joining" aria-expanded="false" aria-controls="lateHint">i</button>
+            </div>
+            <p id="lateHint" hidden>Allowed lets new players request a seat after play starts. You approve each request between poker hands. Locked stops new requests. Seated players can still reconnect.</p>
+            <div id="lateJoin" role="radiogroup" aria-labelledby="lateTitle">
+              <label><input type="radio" name="late" value="approval" checked>Allowed</label>
+              <label><input type="radio" name="late" value="locked">Locked</label>
+            </div>
+          </div>
           <button id="leaveTable" hidden>Leave table</button>
           <button id="lobbyOrder" hidden>Reorder players</button>
           <button id="start" hidden>Start game</button>
@@ -136,11 +139,7 @@
               <label id="awakeLabel"><input id="awake" type="checkbox" /> Keep screen awake</label>
               <p id="awakeStatus" role="status"></p>
               <label id="themeSlot">Theme</label>
-            <label id="rulesLabel" hidden>Play mode<select id="rules">
-              <option value="free">Free play</option>
-              <option value="ordered">Ordered turns</option>
-              <option value="poker">Poker</option>
-            </select></label>
+            <label id="rulesLabel" hidden>Play mode<button type="button" class="modeChoice" id="rules" value="free" aria-haspopup="dialog">Free play</button></label>
             <button id="takeover" hidden>Take over turn</button>
             <label id="actorLabel" hidden>Playing as<select id="actor"></select></label>
             <details id="manage" hidden>
@@ -240,12 +239,12 @@
           </dialog>
           <button id="resend" hidden>Retry pending move</button>
         </section>
-        <details id="diagnostics">
+        <details id="diagnostics" hidden>
           <summary>Connection log · <span id="health">Starting</span></summary>
           <pre id="events"></pre>
           <button id="copyLog">Copy log</button>
         </details>
-        <details>
+        <details id="connectionTest" hidden>
           <summary>Connection test</summary>
           <button id="ping">Ping × 20</button>
           <p id="results"></p>
@@ -253,6 +252,12 @@
       </div>
       <footer>For friendly games · No cash value</footer>
     </main>
+    <dialog id="modePicker" aria-labelledby="modeTitle">
+      <div class="sheetHead"><h2 id="modeTitle">Play mode</h2><button id="cancelMode" aria-label="Close play modes">&times;</button></div>
+      <button value="free"><strong>Free play</strong><small>Anyone can add or send chips at any time.</small></button>
+      <button value="ordered"><strong>Ordered turns</strong><small>Play in seat order. Add chips, send chips or pass to the next player.</small></button>
+      <button value="poker"><strong>Poker</strong><small>Play hands with blinds, betting rounds and side pots. Use real cards and choose the winners.</small></button>
+    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

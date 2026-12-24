@@ -29,6 +29,30 @@ const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
 const say = (message: string) => (el("status").textContent = message);
 const uuid = () => crypto.randomUUID();
+const picker = el("modePicker") as HTMLDialogElement;
+const modes = [...picker.querySelectorAll<HTMLButtonElement>("button[value]")];
+function setMode(button: HTMLButtonElement, value: string) {
+  button.value = value;
+  button.textContent = modes.find(option => option.value === value)!.querySelector("strong")!.textContent;
+}
+for (const id of ["initialMode", "rules"]) {
+  const button = el(id) as HTMLButtonElement;
+  button.onclick = () => {
+    for (const option of modes) {
+      option.setAttribute("aria-pressed", String(option.value === button.value));
+      option.onclick = () => {
+        picker.close();
+        if (option.value === button.value) return;
+        setMode(button, option.value);
+        button.dispatchEvent(new Event("change"));
+      };
+    }
+    picker.showModal();
+    modes.find(option => option.value === button.value)?.focus();
+  };
+}
+el("cancelMode").onclick = () => picker.close();
+picker.onclick = e => { if (e.target === picker && !picker.matches(":hover")) picker.close(); };
 const theme = el("theme") as HTMLSelectElement;
 theme.value = localStorage.getItem("tableTheme") === "playful" ? "playful" : "modern";
 document.documentElement.dataset.theme = theme.value;
@@ -508,7 +532,7 @@ async function connect() {
   const actor = el("actor") as HTMLSelectElement;
   let takeover: string | undefined;
   const active = () => solo ? actor.value : takeover ?? me;
-  const rules = el("rules") as HTMLSelectElement;
+  const rules = el("rules") as HTMLButtonElement;
   const sheet = el("sheet") as HTMLDialogElement;
   const range = input("betRange");
   const wager = input("raiseTo");
@@ -602,17 +626,36 @@ async function connect() {
     send(host, { type: "leave", token: leaving });
     setTimeout(finishLeave, 1500);
   };
-  const lateJoin = el("lateJoin") as HTMLSelectElement;
+  const lateJoin = el("lateJoin");
+  const policies = [...lateJoin.querySelectorAll("input")];
+  const syncPolicy = () => {
+    for (const radio of policies) radio.checked = (radio.value === "locked") === !!table?.lateLocked;
+  };
+  const hint = el("lateHint"), info = el("lateInfo");
+  function toggleHint(open: boolean) {
+    hint.hidden = !open;
+    info.setAttribute("aria-expanded", String(open));
+  }
+  info.onclick = () => toggleHint(!!hint.hidden);
+  document.addEventListener("click", e => {
+    if (!hint.hidden && e.target !== info && e.target !== hint) toggleHint(false);
+  });
+  info.onkeydown = e => {
+    if (e.key === "Escape" && !hint.hidden) {
+      e.preventDefault();
+      toggleHint(false);
+    }
+  };
   lateJoin.onchange = async () => {
     if (!hosting || solo) return;
-    const locked = lateJoin.value === "locked";
-    lateJoin.disabled = true;
+    const locked = lateJoin.querySelector("input:checked")?.getAttribute("value") === "locked";
+    for (const radio of policies) radio.disabled = true;
     await commit(l => {
       l.table.lateLocked = locked;
       l.table.revision++;
     });
-    lateJoin.disabled = false;
-    lateJoin.value = table?.lateLocked ? "locked" : "approval";
+    for (const radio of policies) radio.disabled = false;
+    syncPolicy();
   };
   function changeAccess(t: Table, id: string, name: string) {
     const allow = !!t.blocked?.includes(id);
@@ -685,7 +728,6 @@ async function connect() {
       setupWakeLock();
       el("menu").hidden = false;
       el("themeSlot").append(theme);
-      el("settingsPane").append(el("diagnostics"), el("ping").closest("details")!);
     }
     if (sheetRevision !== t.revision && sheet.open && el("settingsPane").hidden && el("orderPane").hidden &&
         el("historyPane").hidden && el("summaryPane").hidden)
@@ -712,7 +754,7 @@ async function connect() {
   }
   rules.onchange = () => {
     const kind = rules.value === "poker" ? "poker" : rules.value === "ordered" ? "ordered" : "free";
-    rules.value = table?.poker ? "poker" : table?.turn == null ? "free" : "ordered";
+    setMode(rules, table?.poker ? "poker" : table?.turn == null ? "free" : "ordered");
     if (table?.poker?.hand && !confirm("End this hand and keep the chips in the shared pot?")) return;
     submit({ kind });
   };
@@ -780,7 +822,7 @@ async function connect() {
     if (previousPlayer !== active()) amount.value = "";
     previousPlayer = active();
     el("rulesLabel").hidden = !hosting;
-    rules.value = t.poker ? "poker" : current ? "ordered" : "free";
+    setMode(rules, t.poker ? "poker" : current ? "ordered" : "free");
     renderPoker(t);
     el("actorLabel").hidden = !solo || !!current || !!t.poker || t.seats.length < 2;
     el("takeover").hidden = !hosting || solo || !current || current.id === me;
@@ -1026,12 +1068,13 @@ async function connect() {
     const editing = document.activeElement instanceof HTMLInputElement
       ? document.activeElement.dataset.request : undefined;
     el("requests").replaceChildren();
+    const lobbyRequests = document.createDocumentFragment();
     const t = table;
     if (!t) return;
     el("board").hidden = false;
     renderRecovery();
     el("latePolicy").hidden = !hosting || solo;
-    lateJoin.value = t.lateLocked ? "locked" : "approval";
+    syncPolicy();
     if (hosting && !solo && t.started) {
       const invites = el("inviteDuringPlay");
       if (el("invite").parentElement !== invites) {
@@ -1071,8 +1114,26 @@ async function connect() {
           send(id, { type: "declined" });
           render();
         };
-        request.append(button, decline);
-        el("requests").append(request);
+        if (!t.started) {
+          request.className = "row joinRequest";
+          const avatar = document.createElement("span");
+          avatar.className = "avatar";
+          avatar.textContent = "?";
+          const player = document.createElement("span");
+          player.textContent = n;
+          const detail = document.createElement("small");
+          detail.textContent = "Wants to join · " + id.slice(-5);
+          player.append(detail);
+          button.setAttribute("aria-label", button.textContent);
+          button.textContent = "✓";
+          decline.setAttribute("aria-label", "Decline " + n + " · " + id.slice(-5));
+          decline.textContent = "✕";
+          request.append(avatar, player, button, decline);
+          lobbyRequests.append(request);
+        } else {
+          request.append(button, decline);
+          el("requests").append(request);
+        }
         if (editing === id) request.querySelector("input")?.focus({ preventScroll: true });
       }
     el("heading").textContent = t.started
@@ -1193,6 +1254,7 @@ async function connect() {
       }
       el("seats").append(row);
     });
+    el("seats").append(lobbyRequests);
     el("start").hidden = !hosting || t.started;
     el("lobbyOrder").hidden = !hosting || t.started || t.seats.length < 2;
     input("start").disabled = t.seats.length < 2;
@@ -1353,7 +1415,6 @@ async function connect() {
 
   if (solo && table) {
     el("context").textContent = "Solo · This device";
-    el("diagnostics").hidden = el("ping").closest("details")!.hidden = true;
     el("newTable").hidden = false;
     el("newTable").onclick = () => location.assign(location.pathname);
     el("actorLabel").hidden = table.seats.length === 1;
@@ -1719,7 +1780,6 @@ async function connect() {
                   : "No WebRTC offer or answer received yet. Keep both tabs visible.";
       say(reason);
       log("Timeout · " + reason);
-      (el("diagnostics") as HTMLDetailsElement).open = true;
       el("retry").hidden = false;
       render();
     }
