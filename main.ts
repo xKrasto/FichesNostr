@@ -15,6 +15,7 @@ import {
   create,
   approve,
   admitLate,
+  refundableAmount,
   setSeatAccess,
   start,
   move,
@@ -226,7 +227,7 @@ async function connect() {
         if (move?.room !== room || typeof move.id !== "string" ||
             !move.id.trim() || move.id.length > 64 || !Number.isSafeInteger(move.revision) ||
             move.revision < 0 || !["put", "transfer", "pass", "afk", "check", "call",
-              "raise", "fold", "award"].includes(move.kind))
+              "raise", "fold", "award", "reset"].includes(move.kind))
           throw Error("Invalid pending move");
         pending = move;
       } catch {
@@ -562,7 +563,7 @@ async function connect() {
     };
   }
   const panes = { Settings: "Table settings", Order: "Reorder players", History: "Recent moves", Summary: "Session summary",
-    Deal: "Start hand", Send: "Send chips", Add: "Add chips", Raise: "Size your bet" };
+    Deal: "Start hand", Raise: "Size your bet" };
   function showPane(key: string, title: string) {
     for (const pane of sheet.querySelectorAll<HTMLElement>(":scope > [id$=Pane]"))
       pane.hidden = pane.id !== key.toLowerCase() + "Pane";
@@ -701,7 +702,6 @@ async function connect() {
   el("orderDone").onclick = () => sheet.close();
   for (const [key, title] of Object.entries(panes)) {
     el("open" + key).onclick = () => {
-      if (key === "Send") (el("transfer") as HTMLDetailsElement).open = true;
       if (key === "Raise") {
         range.min = wager.min;
         range.max = wager.max;
@@ -744,7 +744,6 @@ async function connect() {
     const pot = t.poker?.hand?.pots?.[0];
     el("openAward").hidden = !hosting || !t.pot || (!!t.poker && (!t.poker.hand || t.turn != null));
     el("openAward").textContent = pot ? "Award " + pot.name + " · " + pot.amount : "Award " + t.pot;
-    el("openSend").hidden = transfer.hidden;
     el("openRaise").textContent = el("raise").textContent;
     input("openRaise").disabled = input("raiseTo").disabled;
     if (el("turn").hidden) {
@@ -962,7 +961,8 @@ async function connect() {
     el("seatSend").onclick = () => {
       recipient.value = s.id;
       resetTransfer();
-      el("openSend").click();
+      transfer.open = true;
+      showPane("Send", "Send chips");
     };
     el("seatTakeover").hidden = el("takeover").hidden || i !== t.turn;
     el("seatTakeover").textContent = el("takeover").textContent;
@@ -1051,6 +1051,9 @@ async function connect() {
     el("payout").textContent = (pot?.name ?? "Pot") + " · " + amount + " chips\n" +
       (lines.join(" · ") || "Tap one or more winners on the table");
     input("award").disabled = !winners.size;
+    const refund = refundableAmount(t);
+    el("resetPot").hidden = !refund;
+    el("resetPot").textContent = "Reset · Return " + refund + " to contributors";
   }
   el("openAward").onclick = () => {
     picking = true;
@@ -1396,6 +1399,7 @@ async function connect() {
   }
   el("put").onclick = () =>
     submit({ kind: "put", amount: input("amount").valueAsNumber });
+  el("resetPot").onclick = () => submit({ kind: "reset" });
   el("award").onclick = () =>
     submit({
       kind: "award",

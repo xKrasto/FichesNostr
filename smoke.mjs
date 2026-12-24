@@ -162,7 +162,7 @@ try {
     await c.close();
   }
   await a.click("#start");
-  await b.waitForSelector("#openAdd:enabled");
+  await b.waitForSelector("#amount:enabled");
   assert.ok(await b.isDisabled("#put"));
   if (nostr) {
     traffic.clear();
@@ -178,7 +178,6 @@ try {
     assert.ok(Math.max(...traffic.values()) < 850);
     dropHost = true;
   }
-  await a.click("#openAdd");
   await a.click("#all");
   assert.equal(await a.inputValue("#amount"), "100");
   await a.click("#clear");
@@ -195,7 +194,6 @@ try {
     await a.clock.runFor(200);
   }
   await b.waitForSelector('#pot:text-is("10")');
-  await b.click("#openAdd");
   await b.fill("#amount", "20");
   dropHost = dropGuest = nostr;
   if (!nostr) await b.evaluate(() => {
@@ -235,7 +233,7 @@ try {
     await b.fill("#name", "Bob");
     await b.click("#enter");
     await b.waitForSelector('#connectionNote:has-text("Saved")');
-    assert.ok(await b.isDisabled("#openAdd"));
+    assert.ok(await b.isDisabled("#amount"));
     await b.click("#lastSummary");
     const report = await downloadSummary(b);
     assert.equal(report.unassignedPot, 10);
@@ -245,7 +243,7 @@ try {
     dropHost = false;
     await context.setOffline(false);
     await b.evaluate(() => window.dispatchEvent(new Event("online")));
-    await b.waitForSelector("#openAdd:enabled");
+    await b.waitForSelector("#amount:enabled");
     assert.ok(!await b.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("pending:guest:"))));
     console.log("Offline reopen, export and durable receipt recovery passed");
   }
@@ -279,7 +277,6 @@ try {
       "Stack 110",
     ]);
   }
-  await b.click("#openAdd");
   await b.click('[data-chip="10"]');
   await b.click('[data-chip="10"]');
   holdReplies = nostr;
@@ -289,7 +286,6 @@ try {
     await b.clock.pauseAt(new Date(await b.evaluate(() => Date.now() + 500)));
     await until(() => replies.length > 0);
     holdReplies = false;
-    await a.click("#openAdd");
     await a.fill("#amount", "5");
     await a.click("#put");
     await b.waitForSelector('#pot:text-is("25")');
@@ -300,7 +296,6 @@ try {
     // Undo must survive an older success receipt arriving after the reversal.
     await b.clock.resume();
     replies.length = 0;
-    await b.click("#openAdd");
     await b.fill("#amount", "10");
     holdReplies = true;
     await b.click("#put");
@@ -343,14 +338,14 @@ try {
     await a.waitForSelector('#seats:has-text("No signal")');
     await b.clock.fastForward(95000);
     await b.waitForSelector('#connectionNote:has-text("Host unreachable")');
-    assert.ok(await b.isDisabled("#openAdd"));
+    assert.ok(await b.isDisabled("#amount"));
     await b.click("#lastSummary");
     assert.match(await b.innerText("#staleNote"), /stale/);
     assert.equal(await b.locator("#resultsRows tr").count(), 2);
     await b.click("#closeSheet");
     dropHost = dropGuest = false;
     await b.evaluate(() => window.dispatchEvent(new Event("online")));
-    await b.waitForSelector("#openAdd:enabled");
+    await b.waitForSelector("#amount:enabled");
     await a.waitForSelector('#seats:has-text("No signal")', { state: "hidden" });
   }
   async function toggleAccess() {
@@ -361,15 +356,15 @@ try {
   const pot = await a.innerText("#pot");
   await toggleAccess();
   await b.waitForSelector('#connectionNote:has-text("Access revoked")');
-  assert.ok(await b.isDisabled("#openAdd"));
+  assert.ok(await b.isDisabled("#amount"));
   await b.click("#rejoin");
   await b.waitForSelector('#connectionNote:has-text("Access revoked")');
-  assert.ok(await b.isDisabled("#openAdd"));
+  assert.ok(await b.isDisabled("#amount"));
   await toggleAccess();
   await b.waitForSelector('#connectionNote:has-text("Access restored")');
-  assert.ok(await b.isDisabled("#openAdd"));
+  assert.ok(await b.isDisabled("#amount"));
   await b.click("#rejoin");
-  await b.waitForSelector("#openAdd:enabled");
+  await b.waitForSelector("#amount:enabled");
   assert.equal(await b.innerText("#pot"), pot);
   await toggleAccess();
   await b.waitForSelector('#connectionNote:has-text("Access revoked")');
@@ -380,13 +375,12 @@ try {
   await a.waitForSelector('#seats:has-text("Awaiting rejoin")');
   await b.unroute(site);
   await b.click("#rejoin");
-  await b.waitForSelector("#openAdd:enabled");
+  await b.waitForSelector("#amount:enabled");
   assert.ok(await b.isHidden("#rejoin"));
   assert.equal(await a.locator("#seats .row").count(), 2);
   assert.equal(await b.innerText("#pot"), pot);
   if (!nostr) {
     await b.evaluate(() => { window.dropPackets = true; window.droppedMove = null; });
-    await b.click("#openAdd");
     await b.fill("#amount", "5");
     await b.click("#put");
     await b.waitForFunction(() => window.droppedMove);
@@ -406,7 +400,7 @@ try {
     await offline.click("#enter");
     await offline.waitForSelector('#connectionNote:has-text("Saved")');
     assert.equal(await offline.innerText("#pot"), pot);
-    assert.ok(await offline.isDisabled("#openAdd"));
+    assert.ok(await offline.isDisabled("#amount"));
     await offline.close();
     await b.context().setOffline(false);
   }
@@ -443,7 +437,7 @@ try {
     await other.close();
   }
   await a.getByRole("button", { name: /Approve Dana/ }).click();
-  await late.waitForSelector("#openAdd:enabled");
+  await late.waitForSelector("#amount:enabled");
   assert.equal(await late.innerText("#balance"), "75");
   assert.equal(await late.innerText("#pot"), pot);
   await a.click('#seats button[aria-label^="Dana #3,"]');

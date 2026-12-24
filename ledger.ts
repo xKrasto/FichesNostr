@@ -4,7 +4,7 @@ export type Move = {
   room: string;
   id: string;
   revision: number;
-  kind: "put" | "transfer" | "award" | "adjust" | "rebuy" | "pass" | "ordered" | "free" |
+  kind: "put" | "transfer" | "award" | "reset" | "adjust" | "rebuy" | "pass" | "ordered" | "free" |
     "poker" | "deal" | "check" | "call" | "raise" | "fold" | "reorder" | "afk" | "undo";
   small?: number;
   big?: number;
@@ -172,6 +172,13 @@ export function reorderSeats(t: Table, ids: string[]) {
   applyOrder(t, ids);
   t.revision++;
 }
+export function refundableAmount(t: Table) {
+  const hand = t.poker?.hand;
+  if (t.poker && (!hand || t.turn != null || hand.pots[0]?.name !== "Main pot")) return 0;
+  const amount = t.contributed?.reduce((sum, n) => sum + n, 0) ?? 0;
+  return amount <= t.pot ? amount : 0;
+}
+
 export function move(ledger: Ledger, actor: string, m: Move) {
   const { table: t, receipts } = ledger;
   let seat = t.seats.find((s) => s.id === actor);
@@ -295,6 +302,14 @@ export function move(ledger: Ledger, actor: string, m: Move) {
     const action = m.kind === "rebuy" ? "rebuy" : "adjustment";
     entry = label(target) + " · " + action + " " + (delta > 0 ? "+" : "") +
       delta + " (" + before + " → " + target.balance + ")";
+  } else if (m.kind === "reset") {
+    const amount = refundableAmount(t);
+    if (actor !== t.host || !amount) throw Error("Cannot reset this pot.");
+    t.seats.forEach((s, i) => { s.balance += t.contributed[i]; });
+    t.pot -= amount;
+    t.contributed.fill(0);
+    if (t.poker) t.poker.hand = null;
+    entry = "Pot reset · Returned " + amount + " to contributors";
   } else if (m.kind === "award") {
     if (t.poker && !hand) throw Error("Odd chips carry into the next hand.");
     const pot = hand?.pots?.[0];

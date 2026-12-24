@@ -267,3 +267,18 @@ test("late buy-in preserves unknown legacy funding", () => {
   admitLate(l, "c", "Carol", 75);
   assert.deepEqual(l.table.funding, [null, null, 75]);
 });
+
+test("only the host can reset unequal contributions and undo the refund", () => {
+  const l = game(), t = l.table;
+  move(l, "a", put);
+  move(l, "b", { ...put, revision: 3, amount: 25 });
+  const reset = { room: "room", revision: 4, id: "reset", kind: "reset" };
+  assert.throws(() => move(l, "b", reset));
+  move(l, "a", reset);
+  assert.deepEqual(t.seats.map(s => s.balance), [100, 100]);
+  assert.deepEqual(t.contributed, [0, 0]);
+  assert.equal(t.pot, 0);
+  move(l, "a", { ...reset, revision: 5, kind: "undo", id: "undo" });
+  assert.deepEqual(t.contributed, [10, 25]);
+  assert.equal(t.pot, 35);
+});
